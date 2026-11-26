@@ -1,28 +1,29 @@
-"""Chunk the summaries, embed the chunks, and build the FAISS and BM25 indexes.
+"""Split the summaries into chunks, embed the chunks, and build the search indexes.
 
 Reads:
     data/movies.duckdb      documents table
 
 and writes:
     data/movies.duckdb      chunks and embeddings tables
-    data/flat.faiss         exact index (IndexFlatIP), the baseline
-    data/ivf.faiss          IVF index (IndexIVFFlat), the product
-    data/chunk_ids.json     chunk_id of each FAISS id and BM25 row, in order
-    data/bm25.pkl           BM25 index over each chunk's title, text and genres
-    data/build_times.json   one record per run: each step's time, CPU threads, and the GPU's name and memory
+    data/flat.faiss         exact vector index (IndexFlatIP), used as the baseline
+    data/ivf.faiss          IVF vector index (IndexIVFFlat), the one the system uses
+    data/chunk_ids.json     the chunk_id behind each FAISS id and BM25 row, in order
+    data/bm25.pkl           BM25 keyword index over each chunk's title, text and genres
+    data/build_times.json   how long each step took on each run, plus the CPU and GPU used
 
-Every chunk is a window of at most 256 of the embedding model's tokens, with
-32 tokens of overlap. Embedding is the slow step (about 20 minutes for the
-whole corpus on a laptop GPU), so it saves its work every SAVE_EVERY chunks.
-Embedding runs on the GPU when there is one; FAISS (faiss-cpu) and BM25 run
-on the CPU.
+Each chunk holds at most 256 of the embedding model's tokens, and neighboring
+chunks overlap by 32 tokens. Embedding is the slow step. A full build takes
+about 25 minutes on a laptop GPU, so the embeddings are saved every
+SAVE_EVERY chunks as they're made. Embedding uses the GPU if there is one.
+FAISS and BM25 always run on the CPU.
 
-Safe to re-run, and a re-run resumes: chunks are made once, only chunks
-without an embedding get embedded, and the FAISS and BM25 files are always
-rebuilt from the tables, which takes about a minute. To re-chunk, delete the
-rows from embeddings and then from chunks. Each run adds its record to
-build_times.json, with skipped steps marked, so the full build's times are
-in the record of the run that did all the work.
+Safe to re-run, and a re-run picks up where the last one stopped. Chunks are
+made only once, and only chunks without an embedding get embedded. The FAISS
+and BM25 files are rebuilt from the tables every time, which takes about a
+minute. To re-chunk, delete the rows from embeddings first, then from chunks.
+Each run adds its own record to build_times.json and marks the steps it
+skipped, so the full build's times are in the record of the run that did the
+work.
 
 Run after ingest.py:
     python build_index.py
@@ -43,31 +44,32 @@ import math
 import time
 import os
 
-# Data paths: the timing log; the index paths come from movie_rag.py.
+# Data paths. The index file paths are defined in movie_rag.py, because the Retriever reads the same files.
 BUILD_TIMES = DATA / "build_times.json"
 
-# Chunking: windows over the embedding model's own tokens, so 256 means 256 to the model too.
+# Chunking settings. Chunks are measured in the embedding model's own tokens, so 256 here is exactly 256 to the model.
 WINDOW_TOKENS = 256                             # most tokens in one chunk
-OVERLAP_TOKENS = 32                             # tokens shared with the previous chunk
-CHUNKING = "tok256"                             # names the chunking in every chunk_id; change it if the numbers above change
+OVERLAP_TOKENS = 32                             # tokens each chunk repeats from the end of the one before
+CHUNKING = "tok256"                             # label for this chunking, part of every chunk_id. Update it if the numbers above change
 
-# Embedding: 256-token chunks run at 70/s in GPU batches of 64 (2.6 GB in bfloat16 on an 8 GB RTX 4070 laptop).
+# Embedding settings. The GPU embeds 64 chunks at a time, which fits in 8 GB of GPU memory.
 EMBED_BATCH = 64                                # chunks per GPU batch
-SAVE_EVERY = 2048                               # chunks embedded between inserts, so a crash loses little
+SAVE_EVERY = 2048                               # chunks embedded between saves, so a crash loses little work
 
-# IVF index: nlist is about 4 * sqrt(N), but FAISS wants at least 39 training vectors per list.
+# IVF index settings. IVF sorts the vectors into clusters ("lists") and searches only the lists closest to a question.
+# The number of lists (nlist) is about 4 x sqrt(number of vectors), capped so each list has at least 39 vectors to train on.
 MIN_VECTORS_PER_LIST = 39
 
 
 # Function to cut one summary's tokens into windows
 def split_tokens(ids, tokenizer):
-    """Return (text, n_tokens) for each window over a summary's token ids.
+    """Split one summary's tokens into overlapping windows, and return (text, n_tokens) for each.
 
-    Windows hold at most WINDOW_TOKENS tokens and overlap by OVERLAP_TOKENS,
-    so a sentence cut at one window's end is whole in the next. A summary
-    shorter than one window is one chunk. n_tokens counts the stored text's
-    own tokens, because decoding a window and encoding it again can add a
-    token or two where the window cuts a word.
+    Each window has at most WINDOW_TOKENS tokens. It repeats the last
+    OVERLAP_TOKENS tokens of the window before it, so text cut off at the end
+    of one window also appears at the start of the next. A summary shorter
+    than one window becomes a single chunk. n_tokens is counted on the final
+    text, which can differ a little from the window (see the comment inside).
     Example: 600 tokens -> windows [0, 256), [224, 480), [448, 600)
     """
     pieces = []
@@ -75,7 +77,8 @@ def split_tokens(ids, tokenizer):
     while True:
         end = min(start + WINDOW_TOKENS, len(ids))
 
-        # A window whose text re-encodes to too many tokens loses the overflow from its end, until it fits.
+        # Turning the tokens back into text and re-tokenizing it can add a token or two.
+        # If that pushes the window over the limit, trim tokens off its end until it fits.
         while True:
             text = tokenizer.decode(ids[start:end], skip_special_tokens = True).strip()
             n_tokens = len(tokenizer(text, add_special_tokens = False)["input_ids"])
@@ -84,7 +87,7 @@ def split_tokens(ids, tokenizer):
             end -= n_tokens - WINDOW_TOKENS
         pieces.append((text, n_tokens))
 
-        # The window that reaches the end of the summary is the last.
+        # Stop once a window reaches the end of the summary. Otherwise, start the next window OVERLAP_TOKENS back.
         if end == len(ids):
             return pieces
         start = end - OVERLAP_TOKENS
@@ -92,11 +95,13 @@ def split_tokens(ids, tokenizer):
 
 # Function to chunk every document
 def chunk_documents(documents_df, tokenizer):
-    """Return one row per chunk as a DataFrame whose columns match the chunks table.
+    """Chunk every summary and return the chunks as a DataFrame with the same columns as the chunks table.
 
-    chunk_id is doc_id:version:CHUNKING:ordinal, e.g. 74830:v1:tok256:3.
+    Each chunk_id is doc_id:version:CHUNKING:ordinal, where ordinal counts the
+    chunks within a summary from 0.
+    Example: the fourth chunk of Jaws -> "74830:v1:tok256:3"
     """
-    # One batched call tokenizes every summary; the fast tokenizer runs it in parallel.
+    # Tokenize all the summaries in one call, which is much faster than one at a time.
     all_ids = tokenizer(documents_df["summary"].tolist(), add_special_tokens = False)["input_ids"]
 
     rows = []
@@ -109,10 +114,10 @@ def chunk_documents(documents_df, tokenizer):
 
 # Function to make the chunks, unless they exist already
 def make_chunks(con, documents_df, tokenizer):
-    """Fill the chunks table in one statement; skip it if the table has chunks already.
+    """Chunk every summary and insert the chunks, unless the chunks table already has rows.
 
-    Returns the step's record for build_times.json.
-    Example: {"seconds": 171.4, "n_chunks": 90210}
+    Returns a record of this step for build_times.json.
+    Example: {"seconds": 94.0, "n_chunks": 90207}
     """
     n_chunks = con.execute("SELECT count(*) FROM chunks").fetchone()[0]
     if n_chunks:
@@ -131,12 +136,13 @@ def make_chunks(con, documents_df, tokenizer):
 
 # Function to embed every chunk that has no embedding yet
 def embed_missing(con, model):
-    """Embed the chunks that have no embedding yet, longest first, saving every SAVE_EVERY chunks.
+    """Embed every chunk that has no embedding yet, saving the vectors to the database as it goes.
 
-    Longest first means a batch too big for the GPU fails in the first
-    minute, not the last. Returns the step's record for build_times.json;
-    after a crash, the resumed run's record covers only the chunks it embedded.
-    Example: {"seconds": 1288.0, "n_chunks": 90210, "chunks_per_second": 70.0}
+    The longest chunks go first. If a batch is too big for the GPU's memory,
+    the run then fails in the first minute instead of near the end. Returns a
+    record of this step for build_times.json. After a crash, the re-run's
+    record counts only the chunks that run embedded.
+    Example: {"seconds": 1288.7, "n_chunks": 90207, "chunks_per_second": 70.0}
     """
     missing_df = con.execute("""
         SELECT c.chunk_id, d.title, c.text
@@ -156,7 +162,7 @@ def embed_missing(con, model):
         group_df = missing_df.iloc[first:first + SAVE_EVERY]
         vectors = embed_documents(model, group_df["title"].tolist(), group_df["text"].tolist(), EMBED_BATCH)
 
-        # One insert per group, so a crash loses at most SAVE_EVERY chunks of work.
+        # Save this group's vectors now, so a crash loses at most SAVE_EVERY chunks of work.
         embeddings_df = pd.DataFrame({"chunk_id": group_df["chunk_id"].tolist(), "model": MODEL_ID,
                                       "dim": DIM, "vector": list(vectors)})
         con.execute("INSERT INTO embeddings BY NAME SELECT * FROM embeddings_df")
@@ -173,13 +179,14 @@ def embed_missing(con, model):
 
 # Function to build and save the FAISS indexes
 def build_faiss(con):
-    """Build the exact and IVF indexes from the embeddings table; save them with the chunk_id list.
+    """Build the exact and IVF indexes from the saved vectors, and save them with the list of chunk_ids.
 
-    Vectors go in ORDER BY chunk_id, so FAISS id i is chunk_ids[i]. The BM25
-    index is built in the same order and shares the list. Returns the
-    chunk_ids and the step's record for build_times.json.
+    The vectors are added in chunk_id order, so FAISS id i belongs to
+    chunk_ids[i]. The BM25 index uses the same order, so both share the list.
+    Returns the chunk_ids and a record of this step for build_times.json.
     """
-    # Arrow hands back the vectors as one float32 block: 2 s for 100,000, against 24 s as Python tuples.
+    # Read every vector back, in chunk_id order. Arrow returns them as one block of numbers,
+    # which is many times faster than fetching them as Python rows.
     start = time.perf_counter()
     table = con.sql("""
         SELECT chunk_id, vector
@@ -191,13 +198,14 @@ def build_faiss(con):
     n_vectors = len(vectors)
     read_seconds = time.perf_counter() - start
 
-    # Exact baseline: every query is compared with every vector.
+    # Build the exact index. It compares a question with every vector, so it's slow but never misses.
     start = time.perf_counter()
     flat = faiss.IndexFlatIP(DIM)
     flat.add(vectors)
     flat_seconds = time.perf_counter() - start
 
-    # IVF: k-means into nlist lists (training), then each vector goes into the list of its nearest centroid.
+    # Build the IVF index. Training runs k-means to find nlist cluster centers.
+    # Then each vector is added to the list of the center it's closest to.
     nlist = max(1, min(round(4 * math.sqrt(n_vectors)), n_vectors // MIN_VECTORS_PER_LIST))
     quantizer = faiss.IndexFlatIP(DIM)
     ivf = faiss.IndexIVFFlat(quantizer, DIM, nlist, faiss.METRIC_INNER_PRODUCT)
@@ -208,7 +216,7 @@ def build_faiss(con):
     ivf.add(vectors)
     add_seconds = time.perf_counter() - start
 
-    # Save both indexes and the list that maps FAISS ids back to chunk_ids.
+    # Save both indexes. FAISS only knows its vectors as 0, 1, 2, ..., so also save the list that turns those ids back into chunk_ids.
     faiss.write_index(flat, str(INDEX_PATHS["flat"]))
     faiss.write_index(ivf, str(INDEX_PATHS["ivf"]))
     with open(CHUNK_IDS_PATH, "w", encoding = "utf-8") as f:
@@ -224,11 +232,13 @@ def build_faiss(con):
 
 # Function to build and save the BM25 index
 def build_bm25(con, chunk_ids):
-    """Build BM25 over each chunk's title, text and genres, in chunk_ids order, and pickle it.
+    """Build the BM25 keyword index over each chunk's title, text and genres, and save it.
 
-    The title is included because summaries rarely name their own movie, so a
-    question like "In Jaws, ..." could not otherwise match on "Jaws". Returns
-    the step's record for build_times.json.
+    BM25 scores a chunk by how many of the question's words it contains,
+    counting rare words more. The title is included because summaries rarely
+    name their own movie, so a question like "In Jaws, ..." couldn't otherwise
+    match on "Jaws". Chunks go in chunk_ids order, the same as in FAISS.
+    Returns a record of this step for build_times.json.
     """
     rows = con.execute("""
         SELECT c.chunk_id, d.title, c.text, array_to_string(d.genres, ' ')
@@ -236,6 +246,8 @@ def build_bm25(con, chunk_ids):
         JOIN documents d ON d.doc_id = c.doc_id
         ORDER BY c.chunk_id
     """).fetchall()
+
+    # BM25 and FAISS must hold the same chunks in the same order. If they don't, some chunks still lack an embedding.
     if [row[0] for row in rows] != chunk_ids:
         raise SystemExit("Some chunks have no embedding; run build_index.py again to finish embedding")
 
@@ -250,9 +262,9 @@ def build_bm25(con, chunk_ids):
 
 # Function to describe the machine doing the build
 def describe_hardware(model):
-    """Return the CPU's thread count and, when embedding runs on an NVIDIA GPU, its name and memory.
+    """Return the number of CPU threads and, if the model runs on an NVIDIA GPU, the GPU's name and memory.
 
-    The GPU fields are None without one.
+    The GPU fields are None when there's no GPU.
     Example: {"cpu_threads": 20, "gpu": "NVIDIA GeForce RTX 4070 Laptop GPU", "gpu_memory_gb": 8.6}
     """
     hardware = {"cpu_threads": os.cpu_count(), "gpu": None, "gpu_memory_gb": None}
@@ -265,9 +277,9 @@ def describe_hardware(model):
 
 # Function to add this run's record to the timing log
 def save_timings(run):
-    """Append one run's record to build_times.json, a JSON list with one record per run, oldest first.
+    """Add this run's record to the end of build_times.json, which holds one record per run, oldest first.
 
-    Earlier runs are kept, so builds on different machines or settings can be compared.
+    Older runs are kept, so builds on different machines or settings can be compared.
     """
     runs = []
     if BUILD_TIMES.exists():
@@ -288,7 +300,8 @@ def main():
     started_at = datetime.now().isoformat(timespec = "seconds")
     con = duckdb.connect(DB_PATH)
 
-    # A database from before Nov 15 has a config column in chunks, so it can't take these rows.
+    # Stop if the database still has an old chunks table with an extra config column, because these rows won't fit it.
+    # The fix is to delete movies.duckdb and rebuild it, as the message says.
     if "config" in [row[0] for row in con.execute("DESCRIBE chunks").fetchall()]:
         raise SystemExit(f"{DB_PATH.name} has the old chunks table with a config column. "
                          f"Delete it, then run ingest.py and build_index.py again.")
@@ -296,12 +309,14 @@ def main():
     documents_df = con.execute("SELECT doc_id, version, title, summary FROM documents ORDER BY doc_id").df()
     print(f"Read {len(documents_df):,} documents from {DB_PATH.name}")
 
+    # Load the embedding model. Its tokenizer is also the one chunking uses to count tokens.
     start = time.perf_counter()
     model = load_model()
     load_seconds = time.perf_counter() - start
     print(f"Loaded {MODEL_ID} on {model.device} in {load_seconds:.0f} s\n")
 
-    # Each step returns its own record; together they make this run's entry in build_times.json.
+    # Run each step. Each one returns a short record of what it did and how long it took,
+    # and the records are saved together as this run's entry in build_times.json.
     run = {"started_at": started_at, "hardware": describe_hardware(model),
            "model_load_seconds": round(load_seconds, 2)}
     run["chunking"] = make_chunks(con, documents_df, model.tokenizer)

@@ -1,17 +1,24 @@
-project_plan.pdf
-data/MovieSummaries/movie.metadata.tsv
-data/MovieSummaries/plot_summaries.txt
-data/MovieSummaries/README.txt
+# Corpus files unzip.py extracts from data/MovieSummaries.tar.gz (the archive itself is committed)
+data/MovieSummaries/
+
+# The database and the indexes: ingest.py and build_index.py rebuild them
 data/movies.duckdb
-__pycache__/
 data/movies.duckdb.wal
 data/*.faiss
 data/chunk_ids.json
 data/bm25.pkl
+
+# Measurement results: build_index.py and the measure_*.py scripts rebuild them.
+# answers.csv is the exception, because it holds the team's grades.
 data/build_times.json
-data/retrieval_results.csv
-data/retrieval_by_question.csv
-data/nprobe_sweep.csv
-data/query_speed.csv
+data/*.csv
+#!data/answers.csv
+
+# Each person's own settings and files
 .env
-app.py
+.vscode/
+
+# Python
+.venv*/
+venv/
+__pycache__/

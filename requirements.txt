@@ -3,8 +3,10 @@ snowballstemmer==3.1.1
 python-dotenv==1.2.4
 transformers==5.21.1
 torchvision==0.29.2
+matplotlib==3.11.2
 duckdb-cli==2.0.0
 faiss-cpu==1.15.1
+ipykernel==7.4.0
 rank-bm25==0.2.2
 pyarrow==26.0.1
 pillow==13.0.0

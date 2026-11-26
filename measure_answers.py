@@ -1,30 +1,39 @@
-"""Run the real system on every evaluation question and write a sheet for the team to grade.
+"""Run every evaluation question through the full system and save the answers for the team to grade.
 
 Reads:
     data/movies.duckdb      eval_questions, chunks and documents tables
-    data/ivf.faiss          the IVF index, with chunk_ids.json and bm25.pkl, through movie_rag.Retriever
+    data/ivf.faiss          the IVF index, plus chunk_ids.json and bm25.pkl (loaded by movie_rag.Retriever)
 
 and writes:
-    data/answers.csv        one row per question: the question, its correct and retrieved movies,
-                            recall@5, reciprocal rank, the LLM's answer, and blank score and
-                            explanation columns for a person to fill in
+    data/answers.csv        one row per question, with the columns listed below
 
-The system is the one ask.py runs: hybrid search on the IVF index, TOP_K
-chunks, Lab 10's prompt, and the LLM at LLM_BASE_URL. Graders give each
-answer a score from 1 to 10 and explain it; the failure analysis is written
-from the low scores. Questions whose q_id starts with "p" are the partner
-team's.
+Each question goes through the same steps as ask.py: hybrid search on the IVF
+index, the top TOP_K chunks, the prompt from movie_rag.build_prompt(), and the
+LLM set in .env. The sheet has these columns:
+    q_id, question_set, question    which question it is ("partner" marks the other team's questions)
+    correct_movies                  the movies the question's author marked as correct
+    retrieved_movies                the movies the search found, best first
+    recall_at_5, reciprocal_rank    how well the search did on this question
+    cited_movies                    the movies the LLM said its answer used
+    cites_correct_movie             "yes" if at least one cited movie is a correct one
+    answer                          the LLM's answer, without its "Cited:" line
+    score, explanation              left blank for a grader: a score from 1 to 10 and the reason for it
 
-Needs LLM_BASE_URL, LLM_API_KEY and LLM_MODEL, in .env or the shell. Won't
-overwrite answers.csv, because by then it may hold the team's grades: rename
-or delete it to make a new one.
+The failure analysis is written from the low scores.
+
+Takes about two minutes for 35 questions, most of it pauses between questions
+so NVIDIA's rate limit isn't hit.
+
+Needs LLM_BASE_URL, LLM_API_KEY and LLM_MODEL in .env. If answers.csv already
+exists, the script stops instead of overwriting it, because the file may
+already hold the team's grades. Rename or delete it to make a new one.
 
 Run after build_index.py:
     python measure_answers.py
 """
 
 # Imports
-from movie_rag import DATA, DB_PATH, TOP_K, Retriever, build_prompt, chat
+from movie_rag import DATA, DB_PATH, TOP_K, Retriever, build_prompt, chat, parse_reply
 from measure_retrieval import RECALL, load_questions, score
 import pandas as pd
 import duckdb
@@ -34,15 +43,20 @@ import os
 # Data paths
 ANSWERS_CSV = DATA / "answers.csv"
 
-# The search ask.py uses: hybrid, on the IVF index that Retriever loads by default.
+# The same search ask.py uses: hybrid, on the IVF index that Retriever loads by default
 MODE = "hybrid"
 
+# Seconds to wait between questions. NVIDIA's free API refuses requests that come
+# too fast (HTTP 429 "Too Many Requests"), which would stop the run partway through.
+PAUSE_SECONDS = 2
 
-# Function to list movies the way the sheet shows them
+
+# Function to turn a list of movies into one line of text for the sheet
 def describe_movies(movies):
-    """Return movies as one readable string, in order: "Title (year) [doc_id]; ...".
+    """Return the movies as one string, "Title (year) [doc_id]", separated by semicolons.
 
-    movies is a list of (doc_id, title, year) tuples; year may be None.
+    movies is a list of (doc_id, title, year) tuples. year is None when the
+    movie has no release date.
     Example: [(74830, "Jaws", "1975")] -> "Jaws (1975) [74830]"
     """
     return "; ".join(f"{title} ({year or 'no date'}) [{doc_id}]" for doc_id, title, year in movies)
@@ -50,14 +64,14 @@ def describe_movies(movies):
 
 # Main function
 def main():
-    # Check both ways this can go wrong before loading anything.
+    # Stop before loading anything slow if answers.csv already exists or no LLM is set up.
     if ANSWERS_CSV.exists():
         raise SystemExit(f"{ANSWERS_CSV.name} already exists and may hold the team's grades; "
                          f"rename or delete it to make a new one")
     if not os.environ.get("LLM_BASE_URL"):
         raise SystemExit("Put LLM_BASE_URL, LLM_API_KEY and LLM_MODEL in .env first (copy .env.example): answers need the LLM")
 
-    # The questions, and the titles of their correct movies.
+    # Load the questions, and the title and year of every movie marked as a correct answer.
     con = duckdb.connect(DB_PATH, read_only = True)
     questions_df = load_questions(con)
     titles = {row[0]: row for row in con.execute("""
@@ -73,7 +87,7 @@ def main():
     for q in questions_df.itertuples():
         retrieved = retriever.retrieve(q.question, TOP_K, MODE)
 
-        # A failed request stops the run, so the sheet never mixes answers with errors.
+        # Ask the LLM. If a request fails, stop the whole run, so the sheet never mixes answers with errors.
         start = time.perf_counter()
         try:
             reply = chat(build_prompt(q.question, retrieved))
@@ -81,19 +95,35 @@ def main():
             raise SystemExit(f"{q.q_id}: {e}")
         seconds = time.perf_counter() - start
 
-        # The retrieved movies, deduped in rank order, as the LLM saw them.
+        # List each retrieved movie once, best first. These are the movies the LLM was shown.
         retrieved_movies = list(dict.fromkeys((c["doc_id"], c["title"], c["year"]) for c in retrieved))
         metrics = score(retrieved, q.relevant_doc_ids)
+
+        # Split the reply into the movies it cites and the answer itself. A cited doc_id
+        # that wasn't among the retrieved movies is one the LLM made up, so the sheet says so.
+        cited, answer_text = parse_reply(reply)
+        shown = {movie[0]: movie for movie in retrieved_movies}
+        cited_movies = "; ".join(describe_movies([shown[doc_id]]) if doc_id in shown else f"[{doc_id}] was not retrieved"
+                                 for doc_id in cited)
+        relevant = {int(doc_id) for doc_id in q.relevant_doc_ids}
+        cites_correct = "yes" if any(doc_id in relevant for doc_id in cited) else "no"
+
         rows.append({"q_id": q.q_id, "question_set": q.question_set, "question": q.question,
                      "correct_movies": describe_movies([titles[int(doc_id)] for doc_id in q.relevant_doc_ids]),
                      "retrieved_movies": describe_movies(retrieved_movies),
                      RECALL: round(metrics["recall"], 3), "reciprocal_rank": round(metrics["reciprocal_rank"], 3),
-                     "answer": reply, "score": "", "explanation": ""})
-        print(f"  {q.q_id:<4} {seconds:5.1f} s   recall {metrics['recall']:.2f}")
+                     "cited_movies": cited_movies or "(none)", "cites_correct_movie": cites_correct,
+                     "answer": answer_text, "score": "", "explanation": ""})
+        print(f"  {q.q_id:<4} {seconds:5.1f} s   recall {metrics['recall']:.2f}   cites a correct movie: {cites_correct}")
 
-    # utf-8-sig adds the marker Excel needs to read accents and curly quotes (O’Hare) correctly.
+        # Wait before the next question, so NVIDIA doesn't refuse requests for coming too fast.
+        time.sleep(PAUSE_SECONDS)
+
+    # The utf-8-sig encoding lets Excel show accents and curly quotes (like O’Hare) correctly.
     pd.DataFrame(rows).to_csv(ANSWERS_CSV, index = False, encoding = "utf-8-sig")
-    print(f"\nWrote {len(rows)} answers to {ANSWERS_CSV.name}; fill in score (1-10) and explanation for each")
+    n_cites_correct = sum(row["cites_correct_movie"] == "yes" for row in rows)
+    print(f"\nWrote {len(rows)} answers to {ANSWERS_CSV.name}; {n_cites_correct} of them cite a correct movie")
+    print("Next, fill in score (1-10) and explanation for each row")
 
 
 # Run the main function if this script is executed directly.

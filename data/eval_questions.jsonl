@@ -25,3 +25,13 @@
 {"q_id": "v5", "question": "In The Adventures of Tintin, who is Sakharine revealed to be, and how is he finally defeated?", "relevant_doc_ids": [11400848], "author": "Vinith"}
 {"q_id": "v6", "question": "In FernGully: The Last Rainforest, what is threatening the rainforest, and how do the fairies stop it?", "relevant_doc_ids": [2108776], "author": "Vinith"}
 {"q_id": "v7", "question": "In Zathura, who is the stranded astronaut revealed to be?", "relevant_doc_ids": [3626050], "author": "Vinith"}
+{"q_id": "p1", "question": "What is the movie where a fish gets lost and his father tries to find him?", "relevant_doc_ids": [239587], "author": "Mason"}
+{"q_id": "p2", "question": "What happens to Frodo and Sam after the Fellowship Splits up?", "relevant_doc_ids": [173941, 174251, 173944, 396607], "author": "Mason"}
+{"q_id": "p3", "question": "Who are the primary protagonists in Pulp Fiction?", "relevant_doc_ids": [54173], "author": "Mason"}
+{"q_id": "p4", "question": "What actor plays Tony Montana in Scarface?", "relevant_doc_ids": [267848], "author": "Mason"}
+{"q_id": "p5", "question": "Order the The Godfather, The Godfather Part II, and The Godfather Part III movies by Runtime.", "relevant_doc_ids": [2466773, 73875, 129644], "author": "Mason"}
+{"q_id": "p6", "question": "In Groundhog Day, what song plays on Phil’s clock radio every morning?", "relevant_doc_ids": [142327], "author": "Ian"}
+{"q_id": "p7", "question": "What movie is about a New York police detective who visits his estranged wife in Los Angeles on Christmas Eve, just as armed men take over her company’s office tower and hold everyone hostage?", "relevant_doc_ids": [97646], "author": "Ian"}
+{"q_id": "p8", "question": "In Home Alone, who rescues Kevin from the two burglars, and how?", "relevant_doc_ids": [216072], "author": "Ian"}
+{"q_id": "p9", "question": "In Casablanca, what does Renault tell the police to do after Rick shoots Major Strasser?", "relevant_doc_ids": [57585], "author": "Ian"}
+{"q_id": "p10", "question": "In Ghostbusters, what form does the destructor take, and why?", "relevant_doc_ids": [205013], "author": "Ian"}
