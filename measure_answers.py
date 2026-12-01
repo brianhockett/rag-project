@@ -10,16 +10,22 @@ and writes:
 Each question goes through the same steps as ask.py: hybrid search on the IVF
 index, the top TOP_K chunks, the prompt from movie_rag.build_prompt(), and the
 LLM set in .env. The sheet has these columns:
-    q_id, question_set, question    which question it is ("partner" marks the other team's questions)
+    q_id, question                  which question it is (q_ids starting with "p" are the partner team's)
     correct_movies                  the movies the question's author marked as correct
     retrieved_movies                the movies the search found, best first
     recall_at_5, reciprocal_rank    how well the search did on this question
     cited_movies                    the movies the LLM said its answer used
-    cites_correct_movie             "yes" if at least one cited movie is a correct one
     answer                          the LLM's answer, without its "Cited:" line
-    score, explanation              left blank for a grader: a score from 1 to 10 and the reason for it
+    accuracy_score                  left blank for a grader: 1-10, how correct and complete the answer is
+    compliance_score                left blank for a grader: 1-10, how well the answer follows the prompt:
+                                    it uses only the sources, cites them, and says what's missing when
+                                    they don't cover the question
+    total_score                     left blank for a grader: accuracy_score + compliance_score, 2-20
+    explanation                     left blank for a grader: the reasons for the scores
 
-The failure analysis is written from the low scores.
+Accuracy and compliance are scored separately because an answer can be right
+without following the prompt, when the LLM answers from its own knowledge
+instead of the sources. The failure analysis is written from the low scores.
 
 Takes about two minutes for 35 questions, most of it pauses between questions
 so NVIDIA's rate limit isn't hit.
@@ -105,25 +111,22 @@ def main():
         shown = {movie[0]: movie for movie in retrieved_movies}
         cited_movies = "; ".join(describe_movies([shown[doc_id]]) if doc_id in shown else f"[{doc_id}] was not retrieved"
                                  for doc_id in cited)
-        relevant = {int(doc_id) for doc_id in q.relevant_doc_ids}
-        cites_correct = "yes" if any(doc_id in relevant for doc_id in cited) else "no"
 
-        rows.append({"q_id": q.q_id, "question_set": q.question_set, "question": q.question,
+        rows.append({"q_id": q.q_id, "question": q.question,
                      "correct_movies": describe_movies([titles[int(doc_id)] for doc_id in q.relevant_doc_ids]),
                      "retrieved_movies": describe_movies(retrieved_movies),
                      RECALL: round(metrics["recall"], 3), "reciprocal_rank": round(metrics["reciprocal_rank"], 3),
-                     "cited_movies": cited_movies or "(none)", "cites_correct_movie": cites_correct,
-                     "answer": answer_text, "score": "", "explanation": ""})
-        print(f"  {q.q_id:<4} {seconds:5.1f} s   recall {metrics['recall']:.2f}   cites a correct movie: {cites_correct}")
+                     "cited_movies": cited_movies or "(none)", "answer": answer_text,
+                     "accuracy_score": "", "compliance_score": "", "total_score": "", "explanation": ""})
+        print(f"  {q.q_id:<4} {seconds:5.1f} s   recall {metrics['recall']:.2f}")
 
         # Wait before the next question, so NVIDIA doesn't refuse requests for coming too fast.
         time.sleep(PAUSE_SECONDS)
 
     # The utf-8-sig encoding lets Excel show accents and curly quotes (like O’Hare) correctly.
     pd.DataFrame(rows).to_csv(ANSWERS_CSV, index = False, encoding = "utf-8-sig")
-    n_cites_correct = sum(row["cites_correct_movie"] == "yes" for row in rows)
-    print(f"\nWrote {len(rows)} answers to {ANSWERS_CSV.name}; {n_cites_correct} of them cite a correct movie")
-    print("Next, fill in score (1-10) and explanation for each row")
+    print(f"\nWrote {len(rows)} answers to {ANSWERS_CSV.name}")
+    print("Next, fill in accuracy_score and compliance_score (1-10), total_score and explanation for each row")
 
 
 # Run the main function if this script is executed directly.

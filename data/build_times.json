@@ -1,0 +1,32 @@
+[
+  {
+    "started_at": "2026-12-01T13:02:54",
+    "hardware": {
+      "cpu_threads": 20,
+      "gpu": "NVIDIA GeForce RTX 4070 Laptop GPU",
+      "gpu_memory_gb": 8.6
+    },
+    "model_load_seconds": 7.46,
+    "chunking": {
+      "seconds": 96.81,
+      "n_chunks": 90207
+    },
+    "embedding": {
+      "seconds": 1751.12,
+      "n_chunks": 90207,
+      "chunks_per_second": 51.5
+    },
+    "faiss": {
+      "n_vectors": 90207,
+      "read_vectors_seconds": 2.01,
+      "flat_seconds": 2.11,
+      "ivf_train_seconds": 11.54,
+      "ivf_add_seconds": 1.68
+    },
+    "bm25": {
+      "seconds": 11.58,
+      "n_chunks": 90207
+    },
+    "total_seconds": 1891.13
+  }
+]

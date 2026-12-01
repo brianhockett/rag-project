@@ -292,7 +292,7 @@ def build_prompt(question, retrieved):
     sources = "\n\n".join(f"[{doc_id}] {chunks[0]['title']} ({chunks[0]['year'] or 'no date'}): "
                           + " ... ".join(c["text"] for c in sorted(chunks, key = lambda c: c["ordinal"]))
                           for doc_id, chunks in movies.items())
-    return (f"Answer using ONLY the sources below. Do not answer based on information not included in the sources. If the sources do not include the information needed to answer the questions, explain what information is missing.\n\n"
+    return (f"Answer using ONLY the sources below. Do not answer based on information not included in the sources. If the sources do not include the information needed to answer the question, explain what information is missing.\n\n"
             f"{sources}\n\n"
             f"Question: {question}\n\n"
             f"Reply in exactly this format:\n"

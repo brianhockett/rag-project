@@ -1,0 +1,6 @@
+run,ms_per_query,queries_per_second
+vector-Flat,115.5,8.7
+vector-IVF,65.9,15.2
+BM25,221.0,4.5
+hybrid-Flat,336.7,3.0
+hybrid-IVF,304.8,3.3

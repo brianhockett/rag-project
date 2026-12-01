@@ -1,0 +1,11 @@
+question_set,run,n_questions,recall_at_5,mrr,n_found
+ours,vector-Flat,25,0.76,0.644,19
+ours,vector-IVF,25,0.72,0.638,18
+ours,BM25,25,0.76,0.623,19
+ours,hybrid-Flat,25,0.8,0.664,20
+ours,hybrid-IVF,25,0.72,0.638,18
+partner,vector-Flat,10,0.85,0.9,9
+partner,vector-IVF,10,0.75,0.8,8
+partner,BM25,10,0.717,0.725,8
+partner,hybrid-Flat,10,0.792,0.9,9
+partner,hybrid-IVF,10,0.692,0.8,8

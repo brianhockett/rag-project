@@ -1,24 +1,25 @@
 # Corpus files unzip.py extracts from data/MovieSummaries.tar.gz (the archive itself is committed)
 data/MovieSummaries/
 
-# The database and the indexes: ingest.py and build_index.py rebuild them
+# The database and the indexes: ingest.py and build_index.py rebuild them.
+# movies.duckdb and the .faiss files are each over GitHub's 100 MB file limit.
 data/movies.duckdb
 data/movies.duckdb.wal
+data/movies.duckdb.tmp/
 data/*.faiss
 data/chunk_ids.json
 data/bm25.pkl
 
-# Measurement results: build_index.py and the measure_*.py scripts rebuild them.
-# answers.csv is the exception, because it holds the team's grades.
-data/build_times.json
-data/*.csv
-#!data/answers.csv
+# Not ignored, on purpose: data/build_times.json, the measure_*.py CSVs and data/answers.csv.
+# They hold the numbers behind the report's tables and plots/, the timings can't be
+# reproduced on other hardware, and evaluation.ipynb needs them to draw the figures.
 
-# Each person's own settings and files
+# Each person's own settings and files. .env holds an API key.
 .env
 .vscode/
 
-# Python
+# Python and Jupyter
 .venv*/
 venv/
 __pycache__/
+.ipynb_checkpoints/

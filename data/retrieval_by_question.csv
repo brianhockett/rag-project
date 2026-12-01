@@ -1,0 +1,36 @@
+q_id,question_set,question,vector-Flat,vector-IVF,BM25,hybrid-Flat,hybrid-IVF
+a1,ours,"What movie is this: a young man from a foreign place travels to an uncharted land, falls in love with a native of the tribe, and rebels against his homeland.",,,,,
+a2,ours,"In the Matrix, what does the black cat symbolize/represent in the story?",5,5,4,1,1
+a3,ours,What movie involves a group of Northern U.S. children exploring a series of caves looking for buried treasure?,,,4,,
+a4,ours,What movie involves dinosaurs escaping containment in a theme park on a remote island?,,,1,,
+a5,ours,"In Inception, is Cobb in the real world at the end of the movie?",1,1,1,1,1
+a6,ours,Summarize the plot of Titanic (1997) to me in your own words.,5,4,,5,
+a7,ours,What movie involves a string of murders themed after the seven deadly sins?,1,1,4,2,2
+a8,ours,How does Luke Skywalker blow up the death star?,,,,,
+a9,ours,Who is Darth Vader in A New Hope?,1,1,,5,5
+b1,ours,How were the dinosaurs brought back to life in Jurassic Park?,1,1,2,1,1
+b2,ours,How did Anakin Skywalker turn into Darth Vader?,1,1,3,1,1
+b3,ours,Why is spice so important in Dune?,1,1,1,1,1
+b4,ours,What is the name of the town where Lightning McQueen gets stuck?,1,1,1,1,1
+b5,ours,What is the name of the movie with the undercover cop and mobster in Boston?,,,,,
+b6,ours,Why does Snape kill Dumbledore?,1,1,1,1,1
+b7,ours,How did Oskar Schindler save Jewish people from the concentration camps?,1,1,1,1,1
+b8,ours,What is the name of the movie where a hockey player becomes a professional golfer to win a bunch of money?,1,1,1,1,1
+b9,ours,What shocking twist happens at the end of the original Planet of the Apes?,2,2,,1,1
+p1,partner,What is the movie where a fish gets lost and his father tries to find him?,,,,,
+p10,partner,"In Ghostbusters, what form does the destructor take, and why?",1,1,1,1,1
+p2,partner,What happens to Frodo and Sam after the Fellowship Splits up?,1,1,1,1,1
+p3,partner,Who are the primary protagonists in Pulp Fiction?,1,,,1,
+p4,partner,What actor plays Tony Montana in Scarface?,1,1,1,1,1
+p5,partner,"Order the The Godfather, The Godfather Part II, and The Godfather Part III movies by Runtime.",1,1,1,1,1
+p6,partner,"In Groundhog Day, what song plays on Phil’s clock radio every morning?",1,1,1,1,1
+p7,partner,"What movie is about a New York police detective who visits his estranged wife in Los Angeles on Christmas Eve, just as armed men take over her company’s office tower and hold everyone hostage?",1,1,1,1,1
+p8,partner,"In Home Alone, who rescues Kevin from the two burglars, and how?",1,1,4,1,1
+p9,partner,"In Casablanca, what does Renault tell the police to do after Rick shoots Major Strasser?",1,1,1,1,1
+v1,ours,"In The Lorax, how does Ted convince the people of Thneedville to turn against O’Hare?",1,1,1,1,1
+v2,ours,"In The Lorax, what product does the Once-ler make from the Truffula trees, and what happens to the forest?",1,1,1,1,1
+v3,ours,What movie is about an arcade game bad guy who sneaks into other games because he wants to be seen as a good guy?,5,,1,2,4
+v4,ours,What movie follows a young reporter who buys a model ship and discovers it holds a clue to a sunken treasure?,,,1,5,
+v5,ours,"In The Adventures of Tintin, who is Sakharine revealed to be, and how is he finally defeated?",1,1,1,1,1
+v6,ours,"In FernGully: The Last Rainforest, what is threatening the rainforest, and how do the fairies stop it?",1,1,1,1,1
+v7,ours,"In Zathura, who is the stranded astronaut revealed to be?",1,1,1,1,1
