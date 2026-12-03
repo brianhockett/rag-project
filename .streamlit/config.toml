@@ -1,0 +1,27 @@
+# Colors and fonts for app.py. Streamlit reads this file when `streamlit run app.py`
+# is started from the repository root.
+
+# The main page: warm off-white, with navy for text, buttons and selected options.
+[theme]
+base = "light"
+primaryColor = "#1F3B63"                # navy: the Ask button, badges and the Cited checkboxes
+backgroundColor = "#F7F5F0"             # the page
+secondaryBackgroundColor = "#ECE8DF"    # code blocks and the table header
+textColor = "#1B2230"
+linkColor = "#1F5FA8"
+borderColor = "#DCD6CA"
+font = "sans-serif"                     # both fonts come with Streamlit, so they work offline
+headingFont = "serif"
+baseRadius = "0.6rem"
+
+# The sidebar: dark navy, with gold for the selected search settings.
+[theme.sidebar]
+backgroundColor = "#14213D"
+secondaryBackgroundColor = "#1E2E52"
+textColor = "#E8ECF4"
+primaryColor = "#F2B134"
+borderColor = "#33446B"
+
+# Hide the developer-only menu items, such as Deploy, during the demo.
+[client]
+toolbarMode = "viewer"

@@ -23,3 +23,8 @@ data/bm25.pkl
 venv/
 __pycache__/
 .ipynb_checkpoints/
+
+# Claude paper draft(s)
+docs/claude_draft.pdf
+docs/claude_draft.txt
+docs/claude_template.tex

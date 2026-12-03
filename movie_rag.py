@@ -62,14 +62,14 @@ QUERY_PROMPT = "SearchQuery"                    # adds the model's "task: search
 # Retrieval settings. The IVF index splits the chunk vectors into about 1,200 clusters and
 # searches only the NPROBE clusters closest to the question, which is much faster than checking
 # every vector. Hybrid search merges the vector and BM25 rankings with reciprocal rank fusion
-# (RRF), so a chunk ranked high in either list ends up near the top.
+# (RRF), so the chunks ranked high in both lists end up at the top.
 TOP_K = 5                                       # chunks the LLM gets per question, and the k in recall@k
-NPROBE = 64                                     # more clusters is slower but closer to exact. 64 finds 91% of the exact top 5
+NPROBE = 64                                     # more clusters is slower but closer to exact. 64 finds 89% of the exact top 5 (data/nprobe_sweep.csv)
 N_CANDIDATES = 50                               # results each search passes on to the fusion step
 RRF_K = 60                                      # each list adds 1 / (RRF_K + rank) to a chunk's score. 60 is the usual value
 
 # Generation settings
-TEMPERATURE = 0                                 # no randomness, so re-running the evaluation gives the same answers
+TEMPERATURE = 0                                 # as little randomness as the hosted model allows; answers can still differ between runs
 ENABLE_THINKING = False                         # skip the model's step-by-step reasoning, which is slow and not needed here
 LLM_TIMEOUT = 60                                # seconds to wait for a reply before giving up
 MAX_TOKENS = 1024                               # longest reply allowed (about 5 s), so a model stuck repeating itself stops

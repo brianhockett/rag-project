@@ -1,9 +1,10 @@
 """A web page for asking the movie RAG questions and seeing how each answer was made.
 
 Reads:
-    data/movies.duckdb      documents and chunks tables
-    data/ivf.faiss          the IVF index (the default), plus chunk_ids.json and bm25.pkl
-    data/flat.faiss         the exact index, loaded only when it's picked in the sidebar
+    data/movies.duckdb          documents and chunks tables
+    data/ivf.faiss              the IVF index (the default), plus chunk_ids.json and bm25.pkl
+    data/flat.faiss             the exact index, loaded only when it's picked in the sidebar
+    .streamlit/config.toml      the page's colors and fonts
 
 and writes nothing.
 
@@ -17,16 +18,16 @@ behind each answer:
     the exact prompt sent to the LLM, and its reply before it was split up
     the settings the answer was made with
 The sidebar switches between hybrid, vector and keyword search, and between
-the IVF and exact (Flat) indexes, so the comparisons in our report can be
-shown live. It also has three example questions from our evaluation set.
+the IVF (ANN) and Flat (Exact) indexes, so the comparisons in our report can be
+shown live. It also has four example questions that aren't in the evaluation
+set: two plot questions and two identification questions.
 
 The model and the IVF index load once, when the page first opens (about 10 s),
 and stay loaded for every question after that. If no LLM is set up in .env, or
 a request fails, the page shows the prompt instead of an answer.
 
-Streamlit isn't in requirements.txt, so install it first with pip install streamlit.
-
-Run after build_index.py, then open the address it prints (http://localhost:8501):
+Run after build_index.py, from the repository root so Streamlit finds
+.streamlit/config.toml, then open the address it prints (http://localhost:8501):
     streamlit run app.py
 """
 
@@ -44,32 +45,49 @@ import re
 # Search methods: the name movie_rag uses, then the label and description the sidebar shows.
 # Hybrid comes first because it's the default, as in ask.py.
 MODES = {
-    "hybrid": ("Hybrid", "Runs both searches below and merges their results. This is what ask.py uses."),
-    "vector": ("Vector", "Finds chunks whose meaning is closest to the question."),
-    "keyword": ("Keyword (BM25)", "Finds chunks that share the question's words. Rare words count more."),
+    "hybrid": ("Hybrid", "Runs both searches below and merges their rankings. The system's default."),
+    "vector": ("Vector", "Finds the chunks closest in meaning to the question, even when they use other words."),
+    "keyword": ("Keyword (BM25)", "Finds the chunks that contain the question's words. Rare words count for more."),
 }
+
+# Vector indexes: the name movie_rag uses, then the label the page shows.
+# IVF is approximate nearest-neighbor (ANN) search, and Flat is exact, brute-force search.
+INDEXES = {"ivf": "IVF (ANN)", "flat": "Flat (Exact)"}
 
 # What the score column means for each search method, and how many decimals to show
 SCORE_NAMES = {"hybrid": "RRF score", "vector": "Similarity", "keyword": "BM25 score"}
 SCORE_FORMATS = {"hybrid": "%.4f", "vector": "%.3f", "keyword": "%.2f"}
 SCORE_HELP = {
     "hybrid": f"Hybrid search runs a vector search and a BM25 keyword search, and each returns its top "
-              f"{N_CANDIDATES} chunks. A chunk gets 1 / ({RRF_K} + rank) from each search it appears in, so a "
-              f"chunk near the top of either list rises. Vector rank and BM25 rank show where each chunk placed "
-              f"in each search on its own. A blank means it wasn't in that search's top {N_CANDIDATES}.",
+              f"{N_CANDIDATES} chunks. A chunk scores 1 / ({RRF_K} + rank) in each search it appears in, and the "
+              f"two scores are added, so a chunk found by both searches ranks above every chunk found by only one. "
+              f"Vector rank and BM25 rank show where each chunk placed in each search on its own. A dash means it "
+              f"wasn't in that search's top {N_CANDIDATES}.",
     "vector": "Similarity is the cosine similarity between the question's vector and the chunk's vector. "
-              "Higher means closer in meaning, and 1 would mean identical.",
+              "Higher means closer in meaning, and 1 is the most it can be.",
     "keyword": "The BM25 score is higher when the chunk contains more of the question's words. "
                "Rare words count for more than common ones.",
 }
 
-# Example questions from our evaluation set (a9, v3 and b6), one written by each team member.
-# Each one was checked to give a correct answer that cites the right movie.
+# Example questions of the two kinds the report evaluates, two of each, with a line saying what the kind is.
+# None of them is in the evaluation set. Each was checked to retrieve the right movie first and get a
+# correct answer that cites it, with the default settings.
 EXAMPLES = {
-    "A plot detail": "Who is Darth Vader in A New Hope?",
-    "Name the movie": "What movie is about an arcade game bad guy who sneaks into other games because he wants to be seen as a good guy?",
-    "Explain why": "Why does Snape kill Dumbledore?",
+    "Plot questions": ("Name a movie and ask about its plot.", [
+        "In The Lion King, how does Scar become king?",
+        "In Forrest Gump, how does Forrest become rich?",
+    ]),
+    "Identification questions": ("Describe a plot and ask which movie it is.", [
+        "What movie is about a boy who befriends a stranded alien and helps him phone home?",
+        "What movie is about a man who discovers his whole life is secretly being filmed as a television show?",
+    ]),
 }
+
+# The page's middle column can be up to 1,100 px wide. Streamlit's centered layout caps it at 736 px,
+# too narrow for the table of retrieved chunks, and its wide layout pads each side by 80 px and makes
+# lines of text too long on a big screen. Streamlit has no setting for this, so one CSS rule raises the cap.
+PAGE_WIDTH = 1100
+PAGE_CSS = f"<style>[data-testid='stMainBlockContainer'] {{ max-width: {PAGE_WIDTH}px; }}</style>"
 
 # Start of every Wikipedia link. Adding a doc_id gives that movie's page, the same link as documents.source.
 WIKIPEDIA = "https://en.wikipedia.org/?curid="
@@ -99,8 +117,8 @@ def load_system():
             "n_chunks": retriever.index.ntotal, "nlist": retriever.index.nlist}
 
 
-# Function to load the exact (Flat) index the first time someone picks it
-@st.cache_resource(show_spinner = "Loading the exact (Flat) index (a few seconds)...")
+# Function to load the Flat (Exact) index the first time someone picks it
+@st.cache_resource(show_spinner = "Loading the Flat (Exact) index (a few seconds)...")
 def load_flat_retriever(_model):
     """Return a Retriever on the Flat index that shares the embedding model already loaded.
 
@@ -239,26 +257,29 @@ def draw_sidebar(system):
     index is None for keyword search, which doesn't use a vector index.
     example is the question of the example button clicked on this run, or None.
     """
-    indexes = {
-        "ivf": ("IVF (fast)", f"Searches only the {NPROBE} of {system['nlist']:,} clusters closest to the question. "
-                              f"This is what ask.py uses."),
-        "flat": ("Flat (exact)", f"Compares the question with all {system['n_chunks']:,} chunks. Slower, but never misses."),
-    }
+    index_captions = [
+        f"Approximate nearest-neighbor search. The chunks are grouped into {system['nlist']:,} clusters, and it "
+        f"searches only the {NPROBE} closest to the question, so it's fast but can miss a close chunk. The system's default.",
+        f"Exact search. It compares the question with all {system['n_chunks']:,} chunks, so it always finds the "
+        f"closest ones, but more slowly.",
+    ]
     with st.sidebar:
         st.header("Search settings")
         mode = st.radio("Search method", list(MODES), format_func = lambda name: MODES[name][0],
                         captions = [description for _, description in MODES.values()])
-        index = st.radio("Vector index", list(indexes), format_func = lambda name: indexes[name][0],
-                         captions = [description for _, description in indexes.values()], disabled = mode == "keyword",
+        index = st.radio("Vector index", list(INDEXES), format_func = lambda name: INDEXES[name],
+                         captions = index_captions, disabled = mode == "keyword",
                          help = "Keyword search doesn't use a vector index, so this only matters for the other two methods.")
 
-        # One button per example. Clicking one asks its question straight away.
-        st.header("Try an example")
+        # One button per example, under a heading for its kind. Clicking one asks its question straight away.
+        st.header("Example questions")
         example = None
-        for kind, question in EXAMPLES.items():
-            st.caption(kind)
-            if st.button(question, key = kind, width = "stretch"):
-                example = question
+        for kind, (description, questions) in EXAMPLES.items():
+            st.markdown(f"**{kind}**")
+            st.caption(description)
+            for question in questions:
+                if st.button(question, key = question, width = "stretch"):
+                    example = question
 
         st.header("About the system")
         llm = describe_llm()
@@ -271,12 +292,30 @@ def draw_sidebar(system):
     return mode, None if mode == "keyword" else index, example
 
 
+# Function to draw the title, a line about the system, and badges for the current settings
+def show_header(system, mode, index):
+    """Draw the page title and description, then one badge each for the search method, the index and the corpus.
+
+    The badges show the sidebar's settings above the answer, so the audience
+    of a demo can see which configuration is running.
+    """
+    st.title("Movie Plot Questions", icon = "🎬")
+    st.markdown(f"Ask about the plot of a movie, or describe a plot to find the movie. The system searches "
+                f"{system['n_movies']:,} Wikipedia plot summaries, gives the {TOP_K} most relevant passages to an "
+                f"LLM, and shows the answer with the movies it used.")
+    with st.container(horizontal = True):
+        st.badge(f"{MODES[mode][0]} search", icon = ":material/manage_search:", color = "primary")
+        st.badge(INDEXES[index] if index else "No vector index", icon = ":material/hub:", color = "primary")
+        st.badge(f"{system['n_chunks']:,} chunks", icon = ":material/movie:", color = "gray")
+        st.badge(f"Top {TOP_K} to the LLM", icon = ":material/format_list_numbered:", color = "gray")
+
+
 # Function to draw the answer box and the four numbers under it
 def show_answer(result):
     """Draw the question and the answer (or the prompt and the reason there's no answer), then timing and counts."""
-    st.subheader("Answer")
+    st.subheader("Answer", icon = ":material/chat:")
     with st.container(border = True):
-        st.markdown(f"**Question:** {escape_markdown(result['question'])}")
+        st.caption(f"**Question:** {escape_markdown(result['question'])}")
         if result["answer"] is not None:
             # Keep the LLM's own Markdown, such as lists, but stop "$" from starting a math formula.
             st.markdown(result["answer"].replace("$", "\\$"))
@@ -287,16 +326,21 @@ def show_answer(result):
     n_movies = len({c["doc_id"] for c in result["retrieved"]})
     llm_time = "–" if result["llm_seconds"] is None else f"{result['llm_seconds']:.2f} s"
     columns = st.columns(4)
-    columns[0].metric("Search time", f"{result['search_seconds']:.2f} s", help = "Time to embed the question and find the top chunks")
-    columns[1].metric("LLM time", llm_time, help = "Time waiting for the LLM's reply")
-    columns[2].metric("Movies retrieved", n_movies, help = f"Different movies among the top {TOP_K} chunks")
-    columns[3].metric("Movies cited", len(result["cited"]), help = "Movies the answer says it used")
+    columns[0].metric("Search time", f"{result['search_seconds']:.2f} s", border = True,
+                      help = "Time to embed the question and find the top chunks")
+    columns[1].metric("LLM time", llm_time, border = True, help = "Time waiting for the LLM's reply")
+    columns[2].metric("Movies retrieved", n_movies, border = True, help = f"Different movies among the top {TOP_K} chunks")
+    columns[3].metric("Movies cited", len(result["cited"]), border = True, help = "Movies the answer says it used")
 
 
 # Function to list the movies the answer cites
 def show_cited(result):
-    """Draw each cited movie with a link to its Wikipedia page, its release year and Document ID, and how many chunks it gave."""
-    st.subheader("Movies the answer cites")
+    """Draw a card for each cited movie, with a link to its Wikipedia page, its year, its doc_id and how many chunks it gave.
+
+    A cited doc_id that wasn't among the retrieved chunks gets a warning under
+    the cards instead, because the answer can't have read it.
+    """
+    st.subheader("Movies the answer cites", icon = ":material/menu_book:")
     if result["reply"] is None:
         st.caption("There's no answer, so nothing is cited.")
         return
@@ -304,22 +348,26 @@ def show_cited(result):
         st.info("The answer doesn't cite any movie.")
         return
 
-    # Each movie's best-ranked chunk supplies its title and details.
+    # Each movie's best-ranked chunk supplies its title and year.
     best_chunk = {}
     for c in result["retrieved"]:
         best_chunk.setdefault(c["doc_id"], c)
 
-    for doc_id in result["cited"]:
-        if doc_id not in best_chunk:
-            title = result["other_titles"].get(doc_id, "no movie has this doc_id")
-            st.warning(f"The answer cites [{doc_id}] ({escape_markdown(title)}), which wasn't among the retrieved chunks, "
-                       f"so the model may have made it up.")
-            continue
-        c = best_chunk[doc_id]
-        n_used = sum(other["doc_id"] == doc_id for other in result["retrieved"])
-        st.markdown(f"**[{escape_markdown(c['title'])}]({WIKIPEDIA}{doc_id})** · Release Year: {c['year'] or 'unknown'} "
-                    f"· Document ID: {doc_id}")
-        st.caption(f"{n_used} of the {TOP_K} retrieved chunks came from this movie")
+    # One card per retrieved movie the answer cites, side by side.
+    with st.container(horizontal = True):
+        for doc_id in [doc_id for doc_id in result["cited"] if doc_id in best_chunk]:
+            c = best_chunk[doc_id]
+            n_used = sum(other["doc_id"] == doc_id for other in result["retrieved"])
+            with st.container(border = True, width = 255):
+                st.markdown(f"**[{escape_markdown(c['title'])}]({WIKIPEDIA}{doc_id})**")
+                st.caption(f"{c['year'] or 'Year unknown'} · Document ID {doc_id}  \n"
+                           f"{n_used} of the {TOP_K} retrieved chunks")
+
+    # A cited movie that wasn't retrieved can only have come from the model's own memory.
+    for doc_id in [doc_id for doc_id in result["cited"] if doc_id not in best_chunk]:
+        title = result["other_titles"].get(doc_id, "no movie has this doc_id")
+        st.warning(f"The answer cites [{doc_id}] ({escape_markdown(title)}), which wasn't among the retrieved chunks, "
+                   f"so the model may have made it up.")
 
 
 # Function to show the retrieved chunks as a table
@@ -337,26 +385,25 @@ def show_chunk_table(result):
         details = result["details"][c["chunk_id"]]
         row = {"Rank": rank, "Movie": f"{c['title']} ({c['year'] or 'no date'})",
                "Part": f"{c['ordinal'] + 1} of {details['n_chunks']}", "Tokens": details["n_tokens"], SCORE_NAMES[mode]: c["score"]}
+        # A chunk that wasn't in a search's top N_CANDIDATES has no rank there, so it shows a dash.
+        # The ranks are text because a number column shows a missing value as "None".
         if result["ranks"]:
             vector, keyword = result["ranks"]
-            row["Vector rank"] = vector.get(c["chunk_id"])
-            row["BM25 rank"] = keyword.get(c["chunk_id"])
+            row["Vector rank"] = str(vector.get(c["chunk_id"], "–"))
+            row["BM25 rank"] = str(keyword.get(c["chunk_id"], "–"))
         row.update({"Cited": c["doc_id"] in result["cited"], "Wikipedia": f"{WIKIPEDIA}{c['doc_id']}", "chunk_id": c["chunk_id"]})
         rows.append(row)
     chunks_df = pd.DataFrame(rows)
-
-    # Rank columns with blanks need pandas' Int64 type, or they show as 3.0 and NaN instead of 3 and a blank.
-    for column in ["Vector rank", "BM25 rank"]:
-        if column in chunks_df:
-            chunks_df[column] = chunks_df[column].astype("Int64")
 
     st.dataframe(chunks_df, hide_index = True, column_config = {
         "Rank": st.column_config.NumberColumn(help = "Position in this search's results", width = "small"),
         "Part": st.column_config.TextColumn(help = "Where the chunk sits in the movie's summary. The chunk_id counts from 0, so part 4 has ordinal 3."),
         "Tokens": st.column_config.NumberColumn(help = f"Length in the embedding model's tokens, at most {WINDOW_TOKENS}"),
         SCORE_NAMES[mode]: st.column_config.NumberColumn(format = SCORE_FORMATS[mode]),
-        "Vector rank": st.column_config.NumberColumn(help = f"Rank in the vector search on its own. Blank: not in its top {N_CANDIDATES}."),
-        "BM25 rank": st.column_config.NumberColumn(help = f"Rank in the BM25 keyword search on its own. Blank: not in its top {N_CANDIDATES}."),
+        "Vector rank": st.column_config.TextColumn(alignment = "right",
+                                                   help = f"Rank in the vector search on its own. A dash: not in its top {N_CANDIDATES}."),
+        "BM25 rank": st.column_config.TextColumn(alignment = "right",
+                                                 help = f"Rank in the BM25 keyword search on its own. A dash: not in its top {N_CANDIDATES}."),
         "Cited": st.column_config.CheckboxColumn(help = "Whether the answer cites this chunk's movie"),
         "Wikipedia": st.column_config.LinkColumn(display_text = "Open page"),
         "chunk_id": st.column_config.TextColumn(help = "doc_id:version:chunking:ordinal"),
@@ -389,8 +436,8 @@ def show_prompt(result):
 # Function to list the settings this answer was made with
 def show_settings(result, system):
     """Draw the search and LLM settings used for this answer, so it can be reproduced or compared."""
-    index = {"ivf": f"IVF, searching {NPROBE} of {system['nlist']:,} clusters",
-             "flat": f"Flat (exact), comparing all {system['n_chunks']:,} chunks",
+    index = {"ivf": f"{INDEXES['ivf']}, searching {NPROBE} of {system['nlist']:,} clusters",
+             "flat": f"{INDEXES['flat']}, comparing all {system['n_chunks']:,} chunks",
              None: "none, because keyword search doesn't use one"}[result["index"]]
     lines = [f"- **Search method:** {MODES[result['mode']][0]}",
              f"- **Vector index:** {index}",
@@ -399,7 +446,8 @@ def show_settings(result, system):
         lines.append(f"- **Merging:** reciprocal rank fusion of each search's top {N_CANDIDATES} chunks, with k = {RRF_K}")
     lines += [f"- **Embedding model:** {MODEL_ID}",
               f"- **LLM:** {describe_llm() or 'none set up in .env'}",
-              f"- **Temperature:** {TEMPERATURE}, so the same question gets the same answer",
+              f"- **Temperature:** {TEMPERATURE}, the least randomness the LLM allows. A hosted model can still word "
+              f"an answer differently from one run to the next.",
               f"- **Longest reply:** {MAX_TOKENS:,} tokens"]
     st.markdown("\n".join(lines))
 
@@ -413,7 +461,8 @@ def show_result(result, system):
         return
     show_cited(result)
 
-    tabs = st.tabs(["Retrieved chunks", "Chunk text", "Prompt and reply", "Settings used"])
+    tabs = st.tabs([":material/table_rows: Retrieved chunks", ":material/article: Chunk text",
+                    ":material/terminal: Prompt and reply", ":material/tune: Settings used"])
     with tabs[0]:
         show_chunk_table(result)
     with tabs[1]:
@@ -427,31 +476,32 @@ def show_result(result, system):
 # Main function
 def main():
     st.set_page_config(page_title = "Movie RAG", page_icon = "🎬", layout = "centered")
+    st.html(PAGE_CSS)
     system = load_system()
     mode, index, example = draw_sidebar(system)
-
-    st.title("Movie plot questions")
-    st.markdown(f"Ask about the plot of a movie. The system searches {system['n_movies']:,} Wikipedia plot summaries, "
-                f"gives the {TOP_K} most relevant passages to an LLM, and shows the answer with the movies it used.")
+    show_header(system, mode, index)
 
     # An example button puts its question in the box and asks it straight away.
     # The question box is in a form, so typing doesn't rerun the page on every keystroke.
     if example:
         st.session_state["question"] = example
     with st.form("question_form"):
-        question = st.text_input("Your question", key = "question", placeholder = EXAMPLES["A plot detail"])
-        submitted = st.form_submit_button("Ask", type = "primary")
+        left, right = st.columns([6, 1], vertical_alignment = "bottom")
+        question = left.text_input("Your question", key = "question", icon = ":material/search:",
+                                   placeholder = "In Jaws, how do they kill the shark?")
+        submitted = right.form_submit_button("Ask", type = "primary", icon = ":material/send:", width = "stretch")
     if (submitted or example) and question.strip():
         with st.spinner("Searching and asking the LLM..."):
             st.session_state["result"] = ask(system, question.strip(), mode, index)
 
     # Keep the last answer on the page until the next question replaces it.
     if "result" not in st.session_state:
-        st.info("Type a question above, or pick an example in the sidebar.")
+        st.info("Type a question above, or pick an example in the sidebar.", icon = ":material/lightbulb:")
         return
     result = st.session_state["result"]
     if (result["mode"], result["index"]) != (mode, index):
-        st.info("The search settings have changed since this answer. Press Ask to run the question again with them.")
+        st.info("The search settings have changed since this answer. Press Ask to run the question again with them.",
+                icon = ":material/sync_problem:")
     show_result(result, system)
 
 

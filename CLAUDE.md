@@ -1,161 +1,147 @@
 # DS4221 Movie RAG
 
-## The project
+Final project for DS4221 Advanced Databases (UVA, Fall 2026), worth 30% of the grade, by Brian Hockett, Vinith Jayamani and Aidan Mayhue. The spec is https://researcher111.github.io/AdvanceDatabase/project.html. The system answers questions about movie plots, such as "In Jaws, how do they kill the shark?", and cites the movies its answer came from.
 
-This is our final project for DS4221 Advanced Databases (UVA, Fall 2026), worth 30% of the grade. The team is Brian Hockett, Vinith Jayamani and Aidan Mayhue. The spec is at https://researcher111.github.io/AdvanceDatabase/project.html.
+- **Corpus:** the CMU Movie Summary Corpus (42,306 Wikipedia plot summaries with Freebase metadata, CC BY-SA). We load 42,204 into a local DuckDB file, `data/movies.duckdb`, and split them into 90,207 chunks.
+- **Retrieval:** EmbeddingGemma 2 (`google/embeddinggemma-2`, 768 dimensions) vectors in a FAISS IVF index, with an exact Flat index as the brute-force baseline, plus BM25 keyword search (`rank_bm25`, approved by the professor) fused by reciprocal rank fusion. The hybrid search is our one stretch goal. The default configuration is hybrid search on the IVF index.
+- **Generation:** `nvidia/nemotron-3.5-lightning-30b-a3b` on NVIDIA's free API, set in `.env`. The spec allows only the course endpoint or a local model, with nothing paid; the professor approved this API on Dec 2.
+- **Evaluation:** recall@5 and MRR, counted per movie, on our 25 questions and the partner team's 10, reported separately; human grades for every answer; a failure analysis.
 
-The system answers questions about movie plots, such as "In Jaws, how do they kill the shark?", and cites the movies its answer came from.
+`README.md` is the public guide: a short description of the project and a step-by-step reproduction, including getting the NVIDIA API key (the embedding model isn't gated, so no Hugging Face account is needed). Keep it short: it gives only general results and the temperature caveat, and links the report, `docs/final_report.pdf`, for the details and numbers. This file is the working brief for Claude. Keep the two consistent.
 
-- **Corpus:** the CMU Movie Summary Corpus: 42,306 Wikipedia plot summaries plus Freebase metadata. We load 42,204 of them.
-- **Starting point:** Lab 9 (microvector: exact and IVF vector search) and Lab 10 (micro_rag: chunk → embed → retrieve → prompt → answer) from https://github.com/researcher111/AdvanceDatabase.
-- **Storage:** a local DuckDB file, `data/movies.duckdb`, with the four tables the spec asks for. No hosted database.
-- **Retrieval:**
-  - EmbeddingGemma 2 (`google/embeddinggemma-2`, 768 dimensions) vectors in a FAISS IVF index, which the system uses, and an exact Flat index as the baseline;
-  - BM25 keyword search (`rank_bm25`, approved by the professor), fused with vector search by reciprocal rank fusion. This hybrid search is our one stretch goal.
-- **Generation:** any OpenAI-compatible endpoint, set in `.env`. We use NVIDIA's free API (`nvidia/nemotron-3.5-lightning-30b-a3b`). The spec says the course endpoint or a local model, with nothing paid, so this still needs the professor's OK.
-- **Evaluation:**
-  - recall@5 and MRR over each question's top 5 chunks, counted per movie, on our 25 questions and the partner team's 10, reported separately;
-  - human grades for every answer (accuracy and compliance);
-  - a failure analysis.
+Grading: end-to-end system 25%, retrieval layer 25%, evaluation 25%, report and presentation 15%, milestones 10%.
 
-`README.md` is the public guide: setup, the run order, what reproduces exactly, the schema, and a map of where each spec requirement is met. This file is the team's working brief. Keep the two consistent.
+## Where things stand (Wed Dec 3)
 
-**Grading:**
-
-| Part | Weight |
-|---|---|
-| End-to-end system | 25% |
-| Retrieval layer | 25% |
-| Evaluation | 25% |
-| Report and presentation | 15% |
-| Milestones | 10% |
-
-**Deadlines (2026):**
+- **Code:** finished. The last full rebuild (Dec 1, from scratch, following the README) reproduced the earlier retrieval results exactly, and its results and plots are committed (`6a61450`, `47c0155`).
+- **Results:** final. Every number in the paper was checked against `data/` on Dec 3 (see [Results](#results)).
+- **Grading:** in progress in Google Sheets. a1–a9 are graded; the repo's `data/answers.csv` has no grades yet.
+- **Paper:** being written in Overleaf, section by section (see [Writing the paper](#writing-the-paper)).
+- **Presentation:** not started.
+- **Uncommitted changes** exist. Commit only when asked.
 
 | Date | Deadline | State |
 |---|---|---|
-| Thu Oct 29 | Proposal | Submitted (`docs/proposal.pdf`) |
-| Thu Nov 12 | Retrieval milestone | Past. The repo has no record of the 5 example queries shown. |
-| Thu Nov 19 | Question swap with the partner team | Their 10 questions are in the set and measured. Which 10 of ours we sent isn't recorded; the report should say. |
-| Mon Nov 23 | Team target for hybrid search | Done |
-| Thu Dec 3 | Workshop | Ready: everything runs and the numbers exist |
-| Mon Dec 7, 11:59 pm | Final report, 6–8 pages, plus the repo | Not started |
-| Tue Dec 8 | Presentation: 8 minutes, live demo, questions | Not started |
+| Thu Oct 29 | Proposal (`docs/proposal.pdf`) | Submitted |
+| Thu Nov 12 | Retrieval milestone | Past (the repo has no record of the 5 example queries) |
+| Thu Nov 19 | Question swap | Done; the partner team's 10 questions are in the set |
+| Thu Dec 3 | Work day | Ready |
+| Mon Dec 7, 11:59 pm | Report, 6–8 pages, plus the repo | In progress |
+| Tue Dec 8 | 8-minute presentation, live demo, questions | Not started |
 
-## Status (Tue Dec 1)
+### Work left
 
-All the code is done; the rebuild and its results were committed in `6a61450` ("Completed code and rerun"). On Dec 1 Brian deleted every generated file and rebuilt from scratch, following the README. The rebuild reproduced the Nov 26 retrieval results exactly. The results and figures from that run are committed. Grading of `data/answers.csv` started Dec 1 in Google Sheets, with draft scores for a1–a9. What's left is grading, the report and the presentation (see [Work left](#work-left)).
+| Area | Work |
+|---|---|
+| Grading | Finish all 35 answers. Team members grade each other's questions; nobody grades their own, and there is no second-grader spot check. Download the sheet over `data/answers.csv` with the column names unchanged, re-run the notebook, and commit. |
+| Paper | Write the Introduction, Failure Analysis and Conclusion, and Vinith's and Aidan's contribution paragraphs, in about 550–600 words in all. Fill Table 5 and the 4.5 and Conclusion placeholders from the grades. Fix the Use of AI paragraph: the partner team wrote 10 of the 35 questions, and it should name the free, approved NVIDIA API. Say somewhere that hybrid search is the stretch goal. Consider two or three sentences on what we tried (see [What we tried](#what-we-tried)). Delete the red `\todo` text, export the PDF as `docs/final_report.pdf` (the README links to that name, and `.gitignore` doesn't catch it) and commit it. |
+| Presentation | Slides in `docs/` for an 8-minute talk. Rehearse the demo (`ask.py` keep-asking mode or `app.py`) with questions outside the evaluation set, and prepare for an identification question, the system's weak spot. Echo mode is the fallback if the API or Wi-Fi fails. Every member must be able to explain every line of code. |
+| Repo | Commit the pending changes. |
 
-| File | What it does | State |
+## Writing the paper
+
+### Files
+
+- **`docs/claude_template.tex`** is the paper: it holds every approved section, the tables and the TikZ ERD. Brian copies it into Overleaf (pdfLaTeX with `newtx` Times). The `nprobe` figure is uploaded there as `figures/nprobe_tradeoff.pdf`.
+- **`docs/claude_draft.txt`** mirrors the .tex as plain text (headings and prose, no tables or figures, every line indented four spaces). For sections the .tex doesn't have yet, it holds Claude's reference text for the teammates writing them. When a change goes into the .tex, make the same change in the .txt.
+- **`docs/claude_draft.pdf`** is an old Dec 2 draft; ignore it.
+- All three are gitignored. The final PDF must not use those names.
+
+### How Brian works
+
+Brian reviews each section in chat before it goes into the .tex. Show proposed text for review, and write it in only once he approves, unless he says to edit the .tex directly. Say when a change adds length.
+
+### Style
+
+- Formal academic prose: almost no bullet lists, no bold lead-ins, sentences of moderate length (no long comma chains and no very short sentences).
+- American spelling ("labeled").
+- Code names use the template's `\code{doc_id}` macro, which needs no escaping but drops spaces, so write `(\code{chunk_id}, \code{model})`. In captions use `\texttt{relevant\_doc\_ids}`.
+- No references section and no citations: the project uses no papers.
+- Don't mention the proposal, the course labs, or the development history in Design Decisions. Describe the design as it is.
+- Question types are **plot questions** (they name a movie or one of its characters and ask about its plot) and **identification questions** (they describe a plot and ask which movie it is), plus one **metadata** question.
+- Don't name the partner team's members in the paper.
+
+### Structure and decisions
+
+- Title block: "Retrieval-Augmented Question Answering over Movie Plot Summaries", the authors, one line for course, university and date, and the repo link https://github.com/brianhockett/rag-project. There is no abstract.
+- 1 Introduction (unwritten). 2 RAG Architecture: 2.1 Architecture Overview, 2.2 Database Schema with the ERD (Figure 1). 3 Design Decisions: 3.1 Chunking, 3.2 Embedding and IVF Indexing, 3.3 Hybrid Search, 3.4 Prompt Design. 4 Results: an opening paragraph on the questions, metrics and grading, then 4.1 Our Questions vs. the Partner Team's (Table 1), 4.2 Configuration 1: Brute-Force vs. IVF Index (Table 2), 4.3 Configuration 2: Vector Index vs. Keyword Search vs. Hybrid (Table 3), 4.4 Time Analysis (Figure 2, Table 4, build times in text), 4.5 Answer Quality (Table 5). 5 Failure Analysis, with run-in paragraphs Generic plot descriptions, Films that share names, Fusion settings and Ungrounded answers (unwritten in the .tex). 6 Conclusion (unwritten). 7 Contributions and Use of AI.
+- Configuration 1 compares vector search only; the paper never reports hybrid search on the Flat index. "Hybrid" in a table means hybrid on IVF. Table 4 includes Vector (Flat) as the baseline.
+- Section 4.3 says the failure analysis explains, through the fusion settings, why hybrid search falls between BM25 and vector search. Section 4.5 says the model doesn't flag sources that don't match the question. The Failure Analysis must deliver both.
+
+### Page budget
+
+The limit is 8 pages. Page 7 is about 97% full, so page 8 (about 550–600 words) is all that's left for the unwritten sections. `[H]` pins Figure 2 and Tables 4 and 5; if one leaves a gap at the bottom of a page, switching it to `[htbp]` lets it float.
+
+### Checking the paper compiles
+
+`newtx` isn't installed locally. Copy the .tex to a scratch folder, replace `\usepackage{newtxtext,newtxmath}` with `\usepackage{lmodern}\usepackage{mathptmx}`, put `plots/nprobe_tradeoff.pdf` at `figures/nprobe_tradeoff.pdf` beside it, and run `pdflatex` twice. Check the log for errors and overfull boxes. To look at pages, render them with `pypdfium2`, installed into a scratch folder (it isn't in the venv).
+
+## Results
+
+From the Dec 1 run; every number below was checked against `data/` on Dec 3. "Found" means a correct movie is among the movies of the top 5 chunks.
+
+**Retrieval** (`data/retrieval_results.csv`):
+
+| Run | Ours (25): found, recall@5, MRR | Partner (10): found, recall@5, MRR | All 35: found |
+|---|---|---|---|
+| vector-Flat | 19, 0.760, 0.644 | 9, 0.850, 0.900 | 28 |
+| vector-IVF | 18, 0.720, 0.638 | 8, 0.750, 0.800 | 26 |
+| BM25 | 19, 0.760, 0.623 | 8, 0.717, 0.725 | 27 |
+| hybrid-Flat (not in the paper) | 20, 0.800, 0.664 | 9, 0.792, 0.900 | 29 |
+| hybrid-IVF (the system) | 18, 0.720, 0.638 | 8, 0.692, 0.800 | 26 |
+
+The system over all 35: recall@5 0.712, MRR 0.684 (means of `answers.csv`).
+
+**By question type** (from `data/retrieval_by_question.csv`; found / total):
+
+| Run | Ours: plot, identification | Partner: plot, identification, metadata |
 |---|---|---|
-| `unzip.py` | Extracts `plot_summaries.txt`, `movie.metadata.tsv` and `README.txt` from the committed `data/MovieSummaries.tar.gz` | Done |
-| `ingest.py` | Cleans the text, creates the four tables, loads 42,204 movies into `documents` (102 dropped: 99 with no metadata, 3 empty after cleaning) and reloads `eval_questions` from `data/eval_questions.jsonl` on every run | Done |
-| `build_index.py` | Chunks, embeds, fills `chunks` and `embeddings`, builds the FAISS and BM25 indexes, and appends its timings to `data/build_times.json` | Done. Dec 1 build: 90,207 chunks in 31.5 min |
-| `movie_rag.py` | Shared code, in the role of Lab 10's `micro_rag.py`: the embedding model, `tokenize()`, `Retriever` (vector, keyword and hybrid search), `build_prompt()`, `chat()`, `parse_reply()` and `answer()` | Done; the prompt is frozen |
-| `ask.py` | Command line: a question in, the 5 retrieved chunks, the cited movies and the answer out. With no question it keeps asking, for the demo. | Done |
-| `app.py` | Streamlit page for the demo (`streamlit run app.py`): the same answer plus the work behind it, with a sidebar to switch search method (hybrid, vector, keyword) and index (IVF, Flat) | Done |
-| `measure_retrieval.py` | Recall@5 and MRR for five runs: vector-Flat, vector-IVF, BM25, hybrid-Flat, hybrid-IVF | Done; run Dec 1 |
-| `measure_speed.py` | The `nprobe` sweep (FAISS only) and the queries per second of each run's whole search | Done; run Dec 1 |
-| `measure_answers.py` | Runs the real system (hybrid, IVF, top 5) on every question and writes the grading sheet; won't overwrite it | Done; run Dec 1 |
-| `evaluation.ipynb` | Draws the report's figures from the result files into `plots/` (PNG at 300 dpi, and PDF). Runs no searches. | Done; run Dec 1. Re-run after grading for the answer-quality figure. |
-| `data/eval_questions.jsonl` | 35 questions (see [Evaluation questions](#evaluation-questions)) | Done |
+| vector-Flat | 16/17, 3/8 | 7/7, 1/2, 1/1 |
+| vector-IVF | 16/17, 2/8 | 6/7, 1/2, 1/1 |
+| BM25 | 13/17, 6/8 | 6/7, 1/2, 1/1 |
+| hybrid-IVF | 15/17, 3/8 | 6/7, 1/2, 1/1 |
 
-### Results from the Dec 1 run (committed)
+- The system misses 9 questions: a1, a3, a4, a6, a8, b5, p1, p3 and v4. Six of them are identification questions.
+- IVF loses p3 (Flat rank 1) and v3 (Flat rank 5) for vector search.
+- Missed by every run: a1, a8, b5 and p1.
+- BM25 finds a3 (rank 4), a4 (1) and v4 (1); hybrid-IVF loses all three. Hybrid lowers a9 from rank 1 to 5 and drops a6, which vector-IVF had at rank 4.
 
-These are the numbers the report's tables come from. Retrieval matched the Nov 26 run exactly; timings vary by about 10% between runs.
+**Fusion arithmetic:** a chunk ranked first by one search alone scores 1/61 ≈ 0.0164, and a chunk anywhere in both top-50 lists scores at least 2/110 ≈ 0.0182. So any chunk both searches return outranks every chunk only one returns.
 
-**Retrieval** (`data/retrieval_results.csv`; "found" = a correct movie among the 5 chunks' movies):
-
-| Run | Ours (25): found, recall@5, MRR | Partner (10): found, recall@5, MRR |
-|---|---|---|
-| vector-Flat | 19, 0.760, 0.644 | 9, 0.850, 0.900 |
-| vector-IVF | 18, 0.720, 0.638 | 8, 0.750, 0.800 |
-| BM25 | 19, 0.760, 0.623 | 8, 0.717, 0.725 |
-| hybrid-Flat | 20, 0.800, 0.664 | 9, 0.792, 0.900 |
-| hybrid-IVF (the system) | 18, 0.720, 0.638 | 8, 0.692, 0.800 |
-
-Missed by every run: a1, a8, b5 and p1. Over all 35 questions, vector-IVF and hybrid-IVF each find 26.
-
-**IVF tradeoff** (`data/nprobe_sweep.csv`, FAISS alone, one question at a time): Flat takes 10.2 ms. IVF with 1,201 lists finds this share of the exact top 5 at each `nprobe`:
+**IVF trade-off** (`data/nprobe_sweep.csv`, FAISS alone, one question at a time): Flat takes 10.22 ms. IVF with 1,201 lists:
 
 | `nprobe` | 8 | 16 | 32 | 64 | 128 |
 |---|---|---|---|---|---|
 | Share of the exact top 5 | 0.646 | 0.720 | 0.800 | 0.886 | 0.931 |
-| Time | 0.35 ms | 0.65 ms | 1.08 ms | 2.35 ms | 4.18 ms |
+| ms per question | 0.35 | 0.65 | 1.08 | 2.35 | 4.18 |
 
-At `nprobe` 64, IVF is 4.3× faster than Flat.
+At 64, IVF is 4.3× faster than Flat. 32 → 64 gains 8.6 points for 1.27 ms; 64 → 128 gains 4.5 points for 1.82 ms.
 
-**Whole searches** (`data/query_speed.csv`, including embedding the question and the DuckDB lookup):
+**Whole searches** (`data/query_speed.csv`, including embedding the question and the DuckDB lookup): vector-Flat 115.5 ms (8.7/s), vector-IVF 65.9 ms (15.2/s), BM25 221.0 ms (4.5/s), hybrid-Flat 336.7 ms (3.0/s), hybrid-IVF 304.8 ms (3.3/s).
 
-| Run | vector-Flat | vector-IVF | BM25 | hybrid-Flat | hybrid-IVF |
-|---|---|---|---|---|---|
-| Time | 115.5 ms | 65.9 ms | 221.0 ms | 336.7 ms | 304.8 ms |
-| Queries per second | 8.7 | 15.2 | 4.5 | 3.0 | 3.3 |
-
-**Build** (`data/build_times.json`): 31.5 min on an RTX 4070 Laptop GPU (8 GB) with 20 CPU threads.
-
-| Step | Time |
-|---|---|
-| Loading the model | 7.5 s |
-| Chunking | 97 s |
-| Embedding | 29.2 min (51.5 chunks/s) |
-| IVF training | 11.5 s |
-| Adding to IVF | 1.7 s |
-| Flat | 2.1 s |
-| BM25 | 11.6 s |
-
-The Nov 15 build took 28.6 min at 57.3 chunks/s.
+**Build** (`data/build_times.json`, RTX 4070 Laptop GPU with 8 GB, 20 CPU threads): 31.5 min in total. Loading the model 7.5 s, chunking 96.8 s, embedding 29.2 min (93%, 51.5 chunks/s), Flat 2.1 s, IVF training and filling 13.2 s, BM25 11.6 s, other steps 8.8 s.
 
 **Answers** (`data/answers.csv`):
-- Retrieval found a correct movie for 26 of 35 questions, and 26 answers cite a correct movie.
-- Compared with Nov 26, the retrieval is identical, and 16 answers are worded differently. Hosted LLM output isn't reproducible, and the prompt also changed by one word.
+- Every answer cites at least one source, and none cites a movie that wasn't retrieved. The 26 answers that cite a correct movie are exactly the 26 questions retrieval found.
+- 19 of those 26 also cite another movie, usually one the answer doesn't use.
+- All 9 answers to missed questions name or describe a wrong movie with confidence; none flags the mismatch.
+- p4 answers "Al Pacino" from the model's own knowledge. p5 orders the Godfather films "by runtime" with no runtimes in its sources. a2 and p6 correctly say the information is missing; for p6 the song is in a Groundhog Day chunk that wasn't retrieved.
 
-### Practical notes
-
-- **Startup:** a one-question `ask.py` run took 30 s on Dec 1, 12.6 s of it loading the model and indexes and most of the rest imports. The keep-asking mode pays that once, so use it for the demo.
-- **Database lock:** while one process has `movies.duckdb` open for writing, no other process can open it, even read-only. Close the DuckDB CLI or start it with `duckdb -readonly`.
-- **Old databases:** a database from before Nov 15 has a `config` column in `chunks`; `build_index.py` stops with a message instead of using it.
+**Corpus statistics** (from the database): 22% of summaries contain their own title (the Jaws summary never says "Jaws"); the median summary is 186 words and a full 256-token window holds about 209; 53% of movies fit in one chunk and 71% in two; the longest summary has 28 chunks; four films are titled exactly "Titanic".
 
 ## Evaluation questions
 
-`data/eval_questions.jsonl` holds 35 questions, each written by someone who read the summary behind it (the spec requires human-written questions). `ingest.py` checks every `relevant_doc_ids` entry against `documents`.
+`data/eval_questions.jsonl` holds 35 questions, each written by someone who read the summary behind it. Comment lines start with `#`. `ingest.py` reloads the questions on every run and checks every `relevant_doc_ids` entry against `documents`.
 
-- **Ours (25), written Nov 15:** Aidan wrote `a1`–`a9`, Brian `b1`–`b9` and Vinith `v1`–`v7`.
-- **The partner team's (10), added Nov 26:** Mason wrote `p1`–`p5` and Ian `p6`–`p10`. Questions whose `q_id` starts with `p` are reported separately.
-
-The kinds of question we actually have:
-
-| Kind | Ours | Partner | Example |
-|---|---|---|---|
-| A question about the plot of a known movie: a detail, an explanation or a summary | 17: a2, a5, a6, a8, a9, b1–b4, b6, b7, b9, v1, v2, v5–v7 | 7: p2–p4, p6, p8–p10 | "Why does Snape kill Dumbledore?" |
-| Naming the movie from a description of its plot | 8: a1, a3, a4, a7, b5, b8, v3, v4 | 2: p1, p7 | "What movie involves a string of murders themed after the seven deadly sins?" |
-| A question about metadata | none | 1: p5 (order the Godfather films by runtime) | |
-
-Cases worth knowing within those kinds:
-- **The character is named but the movie isn't:** a8, b2, b4, b6 and b7 (for example "How did Anakin Skywalker turn into Darth Vader?").
-- **The answer isn't in the corpus**, though the movie is: a2 (the Matrix summary never mentions a cat), p4 (the Scarface summary never names Al Pacino) and p5 (`ingest.py` doesn't keep runtimes). See [Settled decisions](#settled-decisions).
-- **More than one correct movie:** a1 (2), b6 (2), p2 (4) and p5 (3). a7 has a second valid answer in the corpus, The Devil's Nightmare, that isn't in its label.
-- **No questions ask us to list movies on a topic**, even though the proposal promised that kind (see below).
-
-## The proposal and what changed
-
-`docs/proposal.pdf` is the original plan, not the spec. The project has moved away from it in places, and the report should explain each difference. If new work would drop something else the proposal promised, say so before making the change.
-
-| The proposal said | What we have | For the report |
-|---|---|---|
-| Three kinds of question: plot details, naming a movie, and listing movies on a topic ("What are some movies about time travel?") | The first two kinds, plus three "answer not in the corpus" questions. No listing questions. | Say listing was dropped and why, unless questions are added before the final numbers (which means re-running the measure scripts and the notebook) |
-| Compare chunk sizes | One chunking: at most 256 tokens, overlapping by 32 (decided Nov 15) | Why 256, and why the comparison was dropped |
-| Compare brute-force and approximate search | Flat vs IVF, plus vector vs BM25 vs hybrid | As planned, with one more comparison |
-| recall@k and MRR | recall@5 and MRR, one k (5, the chunks the LLM gets) | — |
-| An LLM judge with spot checks | People grade every answer for accuracy and compliance | The spec allows "a graded rubric"; plan a second grader's spot check |
-| Metadata including runtime | Runtime isn't ingested | Explains why p5 can't be answered |
-| FAISS `IndexIVFFlat` and EmbeddingGemma 2 | As proposed | — |
-| The four tables with keys, `embeddings` keyed by `chunk_id` | As proposed, plus columns (`release_date`, `genres`, `languages`, `summary`, `version`). `ingest.py` is the current schema. | The spec's key is `(chunk_id, model)`; say why ours differs |
-| (Not in the proposal) | Hybrid search with BM25 and RRF, the Streamlit demo page, and the NVIDIA endpoint | The hybrid search is the stretch goal; the endpoint needs the professor's OK |
+- **Ours (25):** Aidan wrote `a1`–`a9`, Brian `b1`–`b9`, Vinith `v1`–`v7`.
+- **The partner team's (10):** Mason wrote `p1`–`p5`, Ian `p6`–`p10`. Questions whose `q_id` starts with `p` are reported separately.
+- **Identification questions:** a1, a3, a4, a7, b5, b8, v3, v4 (ours) and p1, p7 (partner). **Metadata:** p5. Everything else is a plot question.
+- **Special cases:**
+  - the character is named but not the movie: a8, b2, b4, b6, b7;
+  - the answer isn't in the corpus: a2 (no cat in the Matrix summary), p4 (no actors in Scarface's) and p5 (runtimes aren't ingested);
+  - more than one correct movie: a1 (2), b6 (2), p2 (4), p5 (3). a7 has a second valid answer, The Devil's Nightmare, that its label lacks.
 
 ## How the code works
-
-### How the files connect
 
 ```
 data/MovieSummaries.tar.gz            (committed to git)
@@ -174,154 +160,59 @@ ask.py, app.py     question in → 5 chunks → answer citing [doc_id]
 measure_*.py       → data/*.csv  → evaluation.ipynb → plots/
 ```
 
-Every script after `ingest.py` reads from `movies.duckdb`, never from the raw files. Retrieval returns chunk IDs, and joining `chunks` to `documents` gives each hit the `doc_id` and title the answer cites. `build_index.py` (for chunks) and `movie_rag.py` (for questions) share one `tokenize()` and one way of loading the embedding model.
+Every script after `ingest.py` reads from the database, never the raw files. `ingest.py` loads `documents` only into an empty table, so a re-run leaves the documents alone. Retrieval returns chunk IDs, and the `chunks` → `documents` join gives each hit the `doc_id`, title and year the answer cites. `movie_rag.py` holds the shared code and keeps Lab 10's stage and function boundaries.
 
-### Retrieval
-
-- **Chunking** (our own code): one chunking for the whole corpus, based on Lab 9's `chunk_text()`.
-  - Windows hold at most 256 of the embedding model's tokens, with 32 tokens of overlap.
-  - Decoding a window and encoding it again can add a token or two where the window cuts a word, so a window that comes to more than 256 tokens is shortened until it fits.
-  - `chunk_id` is `doc_id:version:tok256:ordinal`, such as `74830:v1:tok256:3`. The spec asks for the chunking setting in every `chunk_id`, so `tok256` (`CHUNKING` in `build_index.py`) stays, and must change if the window or overlap changes.
-- **Embedding:** `google/embeddinggemma-2` through `sentence-transformers`, loaded the way Lab 9's `embedding_demo.py` does it.
-  - Each chunk is embedded as `title: <title> | text: <chunk text>`, because summaries rarely name their own movie. Questions use the model's `SearchQuery` prompt.
-  - On an NVIDIA GPU the model runs in bfloat16, 2–3× faster than float32, with vectors that match float32's to a mean cosine of 0.9999. Elsewhere it runs in float32.
-  - Vectors are scaled to unit length in float32, so inner product equals cosine. They're stored in `embeddings.vector`, so the indexes can be rebuilt without re-embedding.
-  - `build_index.py` embeds the longest chunks first, in GPU batches of 64 (`EMBED_BATCH`), and saves every 2,048 chunks, so a re-run after a crash resumes.
-- **Vector index:** FAISS `IndexIVFFlat` with inner product is what the system uses; `IndexFlatIP` is the exact baseline the spec requires. `nlist` is about 4√N, capped so each list gets at least 39 training vectors: 1,201 lists for 90,207 chunks. `NPROBE` is 64 (see [Settled decisions](#settled-decisions)).
-- **Index files**, all in `data/`, with their paths in `movie_rag.py`:
-  - `flat.faiss` and `ivf.faiss`;
-  - `chunk_ids.json`: the `chunk_id` of each FAISS id and BM25 row, in `chunk_id` order;
-  - `bm25.pkl`.
-
-  `Retriever` checks on load that these match the `chunks` table, and stops with a message if they don't.
-- **Keyword search:** `rank_bm25`'s `BM25Okapi` over each chunk's title, text and genres. The title is included so "In Jaws, …" can match "Jaws". The tokenizer lowercases, strips accents, splits on `[a-z0-9]+`, drops stopwords (Lab 10's list plus question words such as "movie" and "film") and Snowball-stems, with a cache on the stemmer. `rank_bm25` scores every chunk in Python, which is why BM25 takes about 220 ms per question. It's the stretch goal, not the index the system relies on.
-- **Fusion:** reciprocal rank fusion of each search's top 50: score = Σ 1/(60 + rank). `Retriever.retrieve(question, k, mode)` takes `mode` = `"vector"`, `"keyword"` or `"hybrid"` (the default).
-
-### Generation
-
-- **The prompt** (frozen; `build_prompt()`) follows Lab 10's shape:
-  1. The instruction: `Answer using ONLY the sources below. Do not answer based on information not included in the sources. If the sources do not include the information needed to answer the question, explain what information is missing.`
-  2. One `[doc_id] Title (year): text` source per movie, holding its retrieved chunks in plot order, joined by ` ... `. The year tells remakes apart, such as the four Titanics.
-  3. The question.
-  4. The reply format: a `Cited: [doc_id], [doc_id]` line, then `Answer: your answer`.
-- **The request** (`chat()`) is Lab 10's: one user message posted to `LLM_BASE_URL/chat/completions` with the standard library. We add:
-  - `temperature` 0;
-  - `max_tokens` 1,024 (`MAX_TOKENS`), so a model stuck repeating itself stops after about 5 s, and a cut-off reply ends with `[reply cut off at 1,024 tokens]`;
-  - `chat_template_kwargs.enable_thinking` false, which turns off Nemotron's reasoning trace.
-- **Settings:** the three `LLM_*` values come from `.env` through `python-dotenv`, and a value set in the shell wins. Any failure raises `RuntimeError` with a one-line reason.
-- **The output:** `answer()` splits the reply with `parse_reply()` and returns three sections:
-  - `5 Chunks Retrieved:`;
-  - `Document(s) Cited for Answer:`, which flags any `doc_id` that wasn't retrieved;
-  - `Answer:`.
-
-  Without `LLM_BASE_URL`, or when the request fails, it prints the prompt instead, so the demo keeps going.
-- **No frameworks:** the spec allows LangChain or LlamaIndex in this step only. The labs use neither, and neither do we.
-
-### Evaluation code
-
-- **Metrics** count movies, with one k everywhere: `TOP_K` = 5, the number of chunks the LLM gets. Each run's 5 chunks are reduced to their movies in rank order, and recall@5 and MRR are computed against `relevant_doc_ids`. The `nprobe` sweep's share of the exact top 5 uses the same k.
-- **`measure_speed.py`** times FAISS alone for the sweep, and whole searches, as `ask.py` runs them, for queries per second.
-- **`measure_answers.py`** writes `data/answers.csv` with:
-  - `q_id`, `question`, `correct_movies`, `retrieved_movies`, `recall_at_5`, `reciprocal_rank`, `cited_movies` and `answer`;
-  - four columns the graders fill in:
-    - `accuracy_score`, 1–10: how correct and complete the answer is;
-    - `compliance_score`, 1–10: how well the answer follows the prompt, using only the sources, citing them, and saying what's missing;
-    - `total_score`, 2–20: their sum. Brian enters it in Google Sheets while grading; the notebook reads it as entered and doesn't compute it.
-    - `explanation`.
-- **`evaluation.ipynb`** writes these figures to `plots/`, each as PNG and PDF:
-  - `retrieval_quality`, `flat_vs_ivf`, `ann_vs_bm25_vs_hybrid` and `retrieval_by_question`;
-  - `nprobe_tradeoff`, `query_speed` and `build_time`;
-  - after grading, `answer_quality`: accuracy and compliance, split by whether retrieval found a correct movie.
-
-### How we follow the labs
-
-The pipeline keeps Lab 10's stages and function boundaries. The differences are where the data lives, the embedding model and the index library, plus the pieces a 42k-document corpus and the evaluation needed.
-
-| Stage | Labs | Ours |
-|---|---|---|
-| Corpus | `corpus.py`: Python lists | `unzip.py` + `ingest.py` → DuckDB tables with keys |
-| Chunk | `chunk_corpus()`: groups of ~60 words | Windows of at most 256 model tokens, 32 overlapping, with stable IDs |
-| Embed | Hashed word counts, 2,048 dimensions | EmbeddingGemma 2, 768 dimensions, stored in `embeddings` |
-| Index | microvector `BruteForceIndex` / `IVFIndex`, rebuilt in memory on every run | FAISS `IndexFlatIP` / `IndexIVFFlat` (`n_clusters` → `nlist`, `probe` → `nprobe`), built once by `build_index.py` and saved to disk |
-| Retrieve | `Retriever.retrieve()` | The same class and return shape, plus BM25 and RRF |
-| Prompt and answer | `build_prompt()`, `answer()` | The same functions, with one source per movie and a `Cited:` reply format |
-| Command line and metrics | `ask.py`, `measure_rag.py` | `ask.py`, `measure_*.py` |
-| New | — | `build_index.py` (the lab embeds every chunk on each start, which doesn't scale to 42k summaries and a neural model), `evaluation.ipynb` and `app.py` |
+- **Chunking** (`build_index.py`): windows of at most 256 of the embedding model's tokens with 32 tokens of overlap; a window that re-encodes to more than 256 tokens is shortened until it fits. `chunk_id` is `doc_id:version:tok256:ordinal`, such as `74830:v1:tok256:3`. `CHUNKING = "tok256"` must change if the window or overlap changes.
+- **Embedding:** through `sentence-transformers`. Each chunk is embedded as `title: <title> | text: <chunk>`; the title goes in only at embedding time and isn't stored in `chunks.text`. Questions use the `SearchQuery` prompt. bfloat16 on an NVIDIA GPU (mean cosine 0.9999 to float32), float32 elsewhere. Vectors are unit length and stored in `embeddings.vector`. The build embeds the longest chunks first, in batches of 64, and saves every 2,048 chunks, so it resumes after a crash.
+- **Indexes:** `IndexIVFFlat` (inner product, `nlist` = round(4√N) = 1,201, capped at N/39) and `IndexFlatIP`. `NPROBE` = 64. `chunk_ids.json` maps FAISS ids and BM25 rows to chunk IDs; `Retriever` stops with a message if the index files don't match the `chunks` table.
+- **Keyword search:** `BM25Okapi` over each chunk's title, text and genres. The tokenizer lowercases, strips accents, splits on `[a-z0-9]+`, drops stopwords (common words plus question words such as "movie", "film", "plot") and Snowball-stems. `rank_bm25` scores every chunk in Python, about 220 ms per question.
+- **Fusion:** RRF over each search's top 50 (`N_CANDIDATES`), score = Σ 1/(60 + rank), ranks counted from 1. `Retriever.retrieve(question, k, mode)` takes `mode` = `"vector"`, `"keyword"` or `"hybrid"` (the default).
+- **Prompt** (`build_prompt()`, frozen): an instruction to answer only from the sources and say what's missing; one `[doc_id] Title (year): text` source per movie, ordered by its best chunk, with its chunks in plot order joined by ` ... `; the question; and a required `Cited: [doc_id], [doc_id]` line, then `Answer:`.
+- **Request** (`chat()`): one message to `LLM_BASE_URL/chat/completions` with the standard library, `temperature` 0, `max_tokens` 1,024, and `enable_thinking` false. The `LLM_*` settings come from `.env`, and the shell wins. Without `LLM_BASE_URL`, or when the request fails, it prints the prompt instead (echo mode).
+- **Output** (`answer()`): the 5 chunks, the cited movies (flagging any `doc_id` that wasn't retrieved) and the answer.
+- **No frameworks:** no LangChain or LlamaIndex anywhere.
+- **Evaluation scripts:** `measure_retrieval.py` scores the five runs. `measure_speed.py` times FAISS alone for the `nprobe` sweep and whole searches for queries per second. `measure_answers.py` runs the system on every question and writes `answers.csv`, with `accuracy_score`, `compliance_score` (each 1–10), `total_score` (2–20, entered by the graders) and `explanation` for the graders; it won't overwrite an existing file.
+- **`evaluation.ipynb`** draws every figure into `plots/` (PNG at 300 dpi, and PDF) from the result files and runs no searches. Run it headless with `.venv-rag/bin/jupyter execute --inplace evaluation.ipynb` (`nbconvert` isn't installed). Unchanged inputs give byte-identical plots. Only `nprobe_tradeoff` is in the paper. After grading it also draws `answer_quality` and prints the mean scores Table 5 needs.
 
 ## What we tried
 
-For the report's "design decisions and what was tried":
-
-- **Nov 9:** the first full pipeline, adapted from Lab 10.
-- **Nov 15:**
-  - Dropped the chunk-size comparison and settled on one chunking, with a hard 256-token cap.
-  - Raised `nprobe` from 8 to 64; vector-IVF went from 16 to 18 of our questions found.
-- **Nov 19:**
-  - Generation started working against NVIDIA's API.
-  - A prompt line asking the model to say when it wasn't confident was added; it was dropped Nov 26.
-  - A version with six numbered grounding and citation rules was tried and reverted, because the team found its answers worse.
-- **Along the way (date not recorded):** the model was switched to bfloat16 on NVIDIA GPUs, which is 2–3× faster than float32 and gives vectors with a mean cosine of 0.9999 to float32's.
-- **Nov 26:**
-  - Lab 10's `Cite as [doc_id]` became the `Cited:` reply line: the model had cited nothing in 5 of 5 test answers, and cited in 4 of 4 with the line.
-  - Sources became one per movie instead of one per chunk. When all 5 chunks came from Scarface, the model had repeated `[267848]` until the request timed out.
-  - `MAX_TOKENS` was added.
-  - The partner team's questions were added, all three measure scripts were run, and the notebook was written.
-- **Dec 1:**
-  - The grading sheet changed: one 1–10 `score` became `accuracy_score`, `compliance_score` and `total_score`. On Nov 26, a2, p4 and p5 had been answered from the model's own knowledge, and one score couldn't separate "right" from "grounded". `cites_correct_movie` (which counted those three as correct) and `question_set` were dropped; the notebook tells the sets apart by `q_id`.
-  - The prompt's "the questions" was fixed to "the question".
-  - The results were committed.
-  - The README was rewritten.
-  - Everything was rebuilt from scratch, and retrieval reproduced exactly.
-
-## Material for the report
-
-From the per-question ranks (`data/retrieval_by_question.csv`) and the Dec 1 answers:
-
-- **Missed by every run:** a1 (a vague description), a8 (Return of the Jedi retrieved instead of A New Hope), b5 (The Departed) and p1 (Finding Nemo).
-- **Hybrid vs vector, both on IVF:** each finds 26 of 35, so neither is clearly better on this many questions.
-  - Hybrid helps on questions with distinctive exact words: a2 (rank 5 → 1), b9 (2 → 1) and v3 (missed → 4).
-  - It hurts some others: a6 (4 → missed), a7 (1 → 2) and a9 (1 → 5).
-  - Character-only questions (b2, b4, b6, b7) were already rank 1 with vector search alone.
-- **Fusion drops BM25-only hits:** BM25 found a3 (rank 4), a4 (rank 1) and v4 (rank 1), and hybrid-IVF lost all three. RRF rewards chunks both searches agree on: a chunk ranked 1st by BM25 alone scores 1/61 ≈ 0.016, below one ranked 10th in both (2/70 ≈ 0.029).
-- **IVF vs Flat:** hybrid-Flat finds a6 and v4 (both at rank 5); hybrid-IVF doesn't.
-- **Right movie, wrong chunk:** p6. The Groundhog Day summary names the song, but the retrieved chunks don't, so the model correctly says it isn't in the sources.
-- **Answer not in the corpus:** a2 now says so correctly; p4 still answers "Al Pacino" from the model's own knowledge; p5 orders the films without runtimes and includes the wrong Godfather (2007).
-- **Draft grading notes (a1–a9):**
-  - a6 summarized The Legend of the Titanic, an animated film about mice, without saying the 1997 film wasn't among its sources;
-  - a8 answered from Return of the Jedi without saying how the Death Star was destroyed;
-  - a9 misread its source, saying Vader had the stolen plans (Leia did).
-
-## Work left
-
-| By | Work |
-|---|---|
-| Now | Ask the professor whether NVIDIA's free API is allowed. If it isn't, `answers.csv` has to be regenerated with another model before grading is worth finishing. |
-| Now | Write down how to score accuracy for "answer not in the corpus" questions (a2, p4, p5) and for p6, then apply that rule to all of them |
-| Thu Dec 3 | Finish grading all 35 answers in Google Sheets, with a second teammate re-grading about 10 as a spot check. Download over `data/answers.csv` with the column names unchanged, re-run the notebook, and commit. |
-| Mon Dec 7 | The 6–8 page report and its PDF in `docs/`: architecture, design decisions and what was tried, result tables, an honest failure analysis, a contribution paragraph per member, the AI-assistance credit, the endpoint used, the proposal changes above, why the `embeddings` key differs, and which 10 questions went to the partner team |
-| Tue Dec 8 | Slides in `docs/`, an 8-minute talk, and the live demo with `ask.py`'s keep-asking mode or `app.py`. Rehearse with questions outside the evaluation set, and have a fallback if the API or Wi-Fi fails: echo mode still shows retrieval. Every member should be able to explain every line (the spec's rule for using AI). |
+For a few sentences on "what we tried", which the spec asks the report to cover:
+- One chunking with a hard 256-token cap; a planned comparison of chunk sizes was dropped (Nov 15).
+- `nprobe` raised from 8 to 64 on Nov 15: vector-IVF went from 16 to 18 of our questions found.
+- bfloat16 on the GPU: 2–3× faster embedding than float32.
+- Prompt variants:
+  - a line asking the model to say when it wasn't confident (dropped);
+  - six numbered grounding rules (reverted, because the answers were worse);
+  - Lab 10's "Cite as [doc_id]" produced no citations in 5 of 5 test answers, while the `Cited:` reply line produced them in 4 of 4;
+  - sources changed from one per chunk to one per movie, after the model repeated `[267848]` until it timed out when all five chunks came from Scarface;
+  - `max_tokens` was added.
+- The grading sheet changed from one score to accuracy and compliance (Dec 1). An earlier run had answered a2, p4 and p5 from the model's own knowledge, and one score couldn't separate right from grounded.
 
 ## Settled decisions
 
 Don't reopen these or flag them as problems:
-- **The `embeddings` primary key is `chunk_id` alone.** Every embedding uses the same model, so `model` is recorded but isn't part of the key, as in our proposal. The spec's table shows `(chunk_id, model)`, so the report should say why we differ.
+- **The `embeddings` key is `chunk_id` alone.** Every vector comes from one model, so `model` is recorded but isn't part of the key. The spec's table shows `(chunk_id, model)`, but it also allows a row keyed by `chunk_id` when the index stores the vectors (FAISS). The paper explains the choice in 2.2.
 - **What git holds:**
-  - `data/MovieSummaries.tar.gz` stays committed, so a fresh clone can reproduce everything without a download.
-  - The extracted files, `movies.duckdb` and the index files stay gitignored: the scripts rebuild them, and the database and FAISS files are each over GitHub's 100 MB limit.
-  - The measurement results are committed (changed Dec 1): `build_times.json`, the `measure_*.py` CSVs and `answers.csv`. They hold the numbers behind the report, the timings can't be reproduced on other hardware, and the notebook needs them on a fresh clone. Commit them from one machine's final run.
-  - `.env` holds each person's LLM settings and key and is gitignored; `.env.example` is the committed template.
-  - `.vscode/` is gitignored, because editor settings are personal.
-  - `streamlit` isn't in `requirements.txt`; the README says to install it separately.
-- **The layout is flat and lab-style:** the scripts sit in the repo root, with no packages and no Makefile. The README lists the scripts in run order. PDFs go in `docs/`. Figures go in `plots/`, written by `evaluation.ipynb`, and are committed.
+  - `data/MovieSummaries.tar.gz` stays committed, so a fresh clone reproduces everything without a download.
+  - The extracted corpus, `movies.duckdb` and the index files stay gitignored; the scripts rebuild them, and several are over GitHub's 100 MB limit.
+  - The measurement results are committed (`build_times.json`, the `measure_*.py` CSVs, `answers.csv`), because the timings can't be reproduced on other hardware and the notebook needs them.
+  - `.env` is gitignored (`.env.example` is the template), and so is `.vscode/`.
+  - `streamlit` is in `requirements.txt` (added Dec 3).
+- **Layout:** flat and lab-style. Scripts in the repo root, no packages, no Makefile. PDFs in `docs/`. Figures in `plots/`, written by the notebook and committed.
+- **`app.py`'s look** comes from `.streamlit/config.toml` (navy sidebar, warm off-white page, Deploy button hidden), which Streamlit reads from the working directory, so the app starts from the repo root. One CSS rule (`PAGE_CSS`) widens the centered column to 1,100 px so the chunk table fits; Streamlit has no setting for it. The four sidebar examples (two plot, two identification) aren't in the evaluation set and were checked on Dec 3 to retrieve the right movie first.
 - **BM25 uses `rank_bm25`**, which the professor approved. Don't hand-roll it.
-- **One chunking, windows of at most 256 tokens** (decided Nov 15). The comparisons are Flat vs IVF and vector vs BM25 vs hybrid.
-- **One k, no LLM judge** (decided Nov 15). Recall and MRR are reported at k = 5 only. Answer quality is graded by people (accuracy and compliance, each 1–10, their total, and an explanation), which the spec allows as "a graded rubric".
-- **a2, p4 and p5 stay in the question set** (decided Dec 1). Their movie is right and known, but its summary doesn't hold the answer. The spec labels questions at the document level, so they count toward the 25 and retrieval scores them normally. The correct answer is to say the information is missing, so the report presents them as "answer not in the corpus" questions.
-- **`NPROBE` stays 64** (decided Dec 1). Past 64, each extra millisecond buys much less recall:
-  - Dec 1: 32 → 64 gained 8.6 points for 1.27 ms; 64 → 128 gains 4.5 points for 1.83 ms. That's 6.8 points per ms against 2.5.
-  - Nov 26 times gave 7.2 against 1.6.
-  - The relative growth in time is less clear-cut: +117% then +78% on Dec 1, against +84% then +107% on Nov 26. So argue from points per millisecond.
-- **No per-step timing in `measure_speed.py`** (decided Dec 1). The spec asks for build time, queries per second and the speed-vs-recall tradeoff, and the FAISS-only sweep covers the tradeoff. In whole searches, vector-Flat is about 50 ms slower than vector-IVF, but FAISS alone accounts for only 7.9 ms of that. So the report compares Flat and IVF speed with the sweep's numbers, and uses `query_speed.csv` only for each run's queries per second.
+- **One chunking** (windows of at most 256 tokens). The comparisons are Flat vs IVF and vector vs BM25 vs hybrid.
+- **One k, human grading:** recall and MRR at k = 5 only, the chunks the LLM gets. People grade the answers (no LLM judge, and no spot check).
+- **a2, p4 and p5 stay in the question set.** Their movie is in the corpus but the answer isn't, so the correct response is to say the information is missing.
+- **`NPROBE` stays 64**, argued from points of recall per millisecond: 6.8 for 32 → 64 against 2.5 for 64 → 128.
+- **No per-step timing in `measure_speed.py`.** The FAISS-only sweep covers the speed trade-off. Whole searches include more than the index (vector-Flat is about 50 ms slower than vector-IVF, but FAISS accounts for only 7.9 ms of that), so the paper compares the indexes with the sweep and uses `query_speed.csv` only for queries per second.
+- **Paper content:** no references, no abstract, no proposal, no architecture figure, and nothing on which 10 questions we sent the partner team.
+
+## Practical notes
+
+- **Startup:** a one-question `ask.py` run takes about 30 s, mostly loading the model, indexes and imports. The keep-asking mode pays that once, so use it for the demo.
+- **Database lock:** while one process has `movies.duckdb` open for writing, no other process can open it, even read-only. Close the DuckDB CLI or start it with `duckdb -readonly`.
+- **Old databases:** a database from before Nov 15 has a `config` column in `chunks`; `build_index.py` stops with a message instead of using it.
 
 ## Formatting rules
 
